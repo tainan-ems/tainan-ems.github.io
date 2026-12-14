@@ -5487,7 +5487,7 @@
         const SIG_ROLES = ['CREW', 'RECEIVER', 'REFUSAL', 'CONFIRM'];
         const SIG_ROLE_LABELS = { CREW: '救護人員', RECEIVER: '醫院接收人員', REFUSAL: '拒絕送醫', CONFIRM: '傷病患或家屬' };
         const RUN_KEY_LABELS = {
-            status: '狀態', caseNo: '編號', date: '日期', unit: '出勤單位', receivedBy: '受案單位', location: '發生地點', partners: '協同處理單位',
+            status: '狀態', caseNo: '編號', date: '日期', unit: '出勤單位', receivedBy: '受案單位', location: '發生地點', locationGps: 'GPS 座標', partners: '協同處理單位',
             t_received: '受理時間', t_dispatch: '出勤時間', t_arrive: '到達現場時間', t_contact: '接觸病患時間', t_leave: '離開現場時間',
             t_hospital: '送達醫院時間', t_leaveHospital: '離開醫院時間', t_return: '返隊待命時間',
             bibNumber: '選手編號', patientName: '姓名', idNumber: '身分證字號', idUnknown: '身分證不詳', sex: '性別', sexEstimated: '性別推估',
@@ -6442,9 +6442,9 @@
                 .sort((a, b) => a.d - b.d);
         }
 
-        function renderRunFormBody() {
+        /** 送往醫院的按鈕：依距離排序（有按「目前位置」就以事故地點計算）。 */
+        function renderRunHospitalChips() {
             const d = runForm.data;
-            const evtLoc = (eventsList.find(e => e.id === activeEventId) || {}).location || '';
             const hospChip = h => {
                 const st = HOSPITAL_TIER_STYLE[h.tier];
                 const on = d.hospital === h.name;
@@ -6454,11 +6454,135 @@
             const sortedHosp = nearestHospitalsForRun();
             const nearHosp = sortedHosp.slice(0, 6);
             const restHosp = sortedHosp.slice(6);
-            const hospitals = `<div class="flex flex-wrap gap-1.5">${nearHosp.map(hospChip).join('')}</div>` + (restHosp.length ? `
+            return `<div class="flex flex-wrap gap-1.5">${nearHosp.map(hospChip).join('')}</div>` + (restHosp.length ? `
                 <details class="mt-1.5" ${restHosp.some(h => h.name === d.hospital) ? 'open' : ''}>
                     <summary class="text-xs font-black text-slate-600 cursor-pointer">其他醫院（${restHosp.length}）</summary>
                     <div class="flex flex-wrap gap-1.5 mt-1.5">${restHosp.map(hospChip).join('')}</div>
                 </details>` : '');
+        }
+
+        /** 地點欄下方：顯示已記錄的 GPS 座標（可開地圖、可清除），或操作說明。 */
+        function renderRunGpsInfo() {
+            const g = runForm && runForm.data.locationGps;
+            if (!g || !g.lat || !g.lng) {
+                return '<p class="text-[11px] font-bold text-slate-500">可直接輸入；或按「目前位置」用 GPS 一鍵帶入地址（沒網路時先記座標），帶入後仍可修改。</p>';
+            }
+            const acc = Number(g.acc) || 0;
+            const mapUrl = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(g.lat + ',' + g.lng);
+            return `<div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-bold ${acc > 100 ? 'text-amber-800' : 'text-emerald-800'}">
+                    <span><i class="fa-solid fa-location-dot mr-1"></i>已記錄座標 ${escapeHtml(Number(g.lat).toFixed(5))}, ${escapeHtml(Number(g.lng).toFixed(5))}（誤差約 ${escapeHtml(String(acc))} 公尺${g.time ? '，' + escapeHtml(g.time) : ''}）</span>
+                    <a href="${escapeHtml(mapUrl)}" target="_blank" rel="noopener noreferrer" class="underline text-indigo-700">地圖</a>
+                    <button type="button" data-run-gps-clear="1" class="underline text-slate-500">清除座標</button>
+                </div>
+                ${acc > 100 ? '<p class="text-[11px] font-bold text-amber-800">誤差較大，請在地點欄補上明確位置（例如路口、路標）。</p>' : ''}`;
+        }
+
+        function refreshRunGpsInfo() {
+            const el = document.getElementById('runGpsInfo');
+            if (el && runForm) el.innerHTML = renderRunGpsInfo();
+        }
+
+        function refreshRunHospitalList() {
+            const el = document.getElementById('runHospChips');
+            if (el && runForm) el.innerHTML = renderRunHospitalChips();
+        }
+
+        let runGpsBusy = false;
+
+        function getGpsPosition() {
+            return new Promise((resolve, reject) => {
+                if (!navigator.geolocation) {
+                    reject({ code: 0 });
+                    return;
+                }
+                // 每次都重新定位（人可能已經移動），最多等 15 秒
+                navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+            });
+        }
+
+        /** 一鍵帶入目前位置：先記 GPS 座標，有網路再換成地址；地點欄已有手動內容時先問要不要換。 */
+        async function fillRunLocationFromGps(btn) {
+            if (!runForm || runGpsBusy) return;
+            const formId = runForm.id;
+            const label = btn.innerHTML;
+            const setBtn = html => { if (btn.isConnected) btn.innerHTML = html; };
+            runGpsBusy = true;
+            btn.disabled = true;
+            setBtn('<i class="fa-solid fa-spinner fa-spin mr-1"></i>定位中…');
+            try {
+                let pos;
+                try {
+                    pos = await getGpsPosition();
+                } catch (err) {
+                    const code = err && err.code;
+                    showToast(code === 1 ? '沒有定位權限：請在手機或瀏覽器設定允許定位，或直接手動輸入地點'
+                        : (code === 3 ? '定位逾時：請到較空曠處再按一次，或直接手動輸入地點' : '無法取得目前位置，請直接手動輸入地點'), 'warning');
+                    return;
+                }
+                if (!runForm || runForm.id !== formId) return;
+                const lat = pos.coords.latitude;
+                const lng = pos.coords.longitude;
+                const acc = Math.round(pos.coords.accuracy || 0);
+                const d = runForm.data;
+                d.locationGps = { lat: lat.toFixed(6), lng: lng.toFixed(6), acc: String(acc), time: nowHHmm() };
+                markRunDirty();
+                refreshRunGpsInfo();
+                // 醫院改以事故地點排序
+                userLocation = { lat, lng, isRealGPS: true };
+                renderHospitalQuickButtons();
+                refreshRunHospitalList();
+
+                let place = '';
+                let note = '';
+                if (navigator.onLine && !authBlocked && staffSession) {
+                    setBtn('<i class="fa-solid fa-spinner fa-spin mr-1"></i>查詢地址…');
+                    try {
+                        const res = await api('apiReverseGeocode', staffSession.token, lat, lng);
+                        if (res.ok && res.address) place = res.address;
+                        else if (!isSessionProblem(res)) note = res.error || '';
+                    } catch (e) {
+                        note = '網路不穩，先記座標';
+                    }
+                } else {
+                    note = '目前離線，先記座標，地址可之後補上';
+                }
+                if (!runForm || runForm.id !== formId) return;
+
+                const text = place || `GPS ${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+                const cur = String(d.location || '').trim();
+                const evtLoc = ((eventsList.find(e => e.id === activeEventId) || {}).location || '').trim();
+                // 空白、預設的賽場名稱、上次自動帶入的內容 → 直接換；手動打的字才先問
+                let apply = !cur || cur === text || cur === (runForm.lastAutoLocation || '') || (evtLoc && cur === evtLoc);
+                setBtn(label);
+                if (!apply) {
+                    apply = await confirmDialog({
+                        title: '要換成目前位置嗎？',
+                        message: `地點欄目前是：${cur}\n目前位置：${text}\n\n座標已經記錄；選「保留原本的」只是不改地點欄的文字。`,
+                        okLabel: '換成目前位置',
+                        cancelLabel: '保留原本的'
+                    });
+                }
+                if (!runForm || runForm.id !== formId) return;
+                if (apply) {
+                    d.location = text;
+                    runForm.lastAutoLocation = text;
+                    const input = document.querySelector('#runFormBody [data-rf="location"]');
+                    if (input) input.value = text;
+                }
+                if (place) showToast(apply ? '已帶入目前位置，可再手動補充（例如路口、路標）' : '已記錄目前位置的座標', 'success');
+                else showToast(`已記錄 GPS 座標${note ? '：' + note : ''}`, 'warning');
+            } finally {
+                runGpsBusy = false;
+                if (btn.isConnected) {
+                    btn.disabled = false;
+                    btn.innerHTML = label;
+                }
+            }
+        }
+
+        function renderRunFormBody() {
+            const d = runForm.data;
+            const evtLoc = (eventsList.find(e => e.id === activeEventId) || {}).location || '';
 
             const dispatch = `
                 <div class="grid grid-cols-2 gap-2.5">
@@ -6470,10 +6594,16 @@
                 ${rfGroup('受案單位', rfChips('receivedBy', RUN_OPTS.receivedBy))}
                 <div>
                     <span class="${RUN_LABEL_CLS}">發生地點</span>
-                    <div class="flex gap-1.5">
-                        <input type="text" data-rf="location" value="${escapeHtml(d.location || '')}" class="${RUN_INPUT_CLS}" placeholder="如：本田路一段起終點">
-                        ${evtLoc ? `<button type="button" data-run-set="location" data-v="${escapeHtml(evtLoc)}" class="shrink-0 px-2.5 rounded-lg bg-slate-100 border border-slate-300 text-[11px] font-black">賽場</button>` : ''}
+                    <input type="text" data-rf="location" value="${escapeHtml(d.location || '')}" class="${RUN_INPUT_CLS}" placeholder="手動輸入，或按下方按鈕一鍵帶入">
+                    <div class="flex flex-wrap gap-1.5 mt-1.5">
+                        <button type="button" data-run-gps="1" class="touch-target px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-black">
+                            <i class="fa-solid fa-location-crosshairs mr-1"></i>目前位置
+                        </button>
+                        ${evtLoc ? `<button type="button" data-run-set="location" data-v="${escapeHtml(evtLoc)}" class="touch-target px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 text-xs font-black max-w-full truncate">
+                            <i class="fa-solid fa-flag-checkered mr-1"></i>賽場：${escapeHtml(evtLoc)}
+                        </button>` : ''}
                     </div>
+                    <div id="runGpsInfo" class="mt-1">${renderRunGpsInfo()}</div>
                 </div>
                 <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">${RUN_TIMES.map(([k, l]) => rfTime(k, l)).join('')}</div>
                 <p class="text-[11px] font-bold text-slate-500">按「現在」帶入目前時間。醫護站就地處理的，填「接觸病患」與「離開現場」即可。</p>`;
@@ -6592,7 +6722,7 @@
                 <div data-show-if="outcome=送醫" class="space-y-3">
                     <div>
                         <span class="${RUN_LABEL_CLS}">送往醫院（依距離排序，圓點顏色＝醫院急救責任等級）</span>
-                        <div class="mb-1.5">${hospitals}</div>
+                        <div id="runHospChips" class="mb-1.5">${renderRunHospitalChips()}</div>
                         <input type="text" data-rf="hospital" value="${escapeHtml(d.hospital || '')}" placeholder="或直接輸入醫院名稱" class="${RUN_INPUT_CLS}">
                     </div>
                     ${rfGroup('送醫原則', rfChips('hospitalReason', RUN_OPTS.hospitalReason))}
@@ -6791,6 +6921,16 @@
                 setPath(d, btn.dataset.now, v);
                 const input = document.querySelector(`#runFormBody [data-rf="${btn.dataset.now}"]`);
                 if (input) input.value = v;
+                markRunDirty();
+                return;
+            }
+            if (btn.dataset.runGps) {
+                fillRunLocationFromGps(btn);
+                return;
+            }
+            if (btn.dataset.runGpsClear) {
+                delete d.locationGps;
+                refreshRunGpsInfo();
                 markRunDirty();
                 return;
             }
@@ -7244,7 +7384,7 @@
             <div class="sec">一、派遣資料</div>
             <table>
                 <tr><th>出勤單位</th><td>${e(d.unit)}</td><th>受案</th><td>${e(d.receivedBy)}</td><th>協同處理</th><td>${e(d.partners)}</td></tr>
-                <tr><th>發生地點</th><td colspan="5">${e(d.location)}</td></tr>
+                <tr><th>發生地點</th><td colspan="5">${e(d.location)}${d.locationGps && d.locationGps.lat ? `<div class="small">GPS ${e(d.locationGps.lat)}, ${e(d.locationGps.lng)}（誤差約 ${e(d.locationGps.acc)} 公尺${d.locationGps.time ? '，' + e(d.locationGps.time) + ' 定位' : ''}）</div>` : ''}</td></tr>
             </table>
             <table><tr>${RUN_TIMES.map(([, l]) => `<th>${e(l)}</th>`).join('')}</tr><tr>${RUN_TIMES.map(([k]) => `<td>${e(d[k])}</td>`).join('')}</tr></table>
             <div class="sec">二、傷病患資料</div>
@@ -7434,7 +7574,7 @@
                     showApiError(res, '匯出失敗');
                     return;
                 }
-                const headers = ['編號', '日期', '受理', '出勤', '到達現場', '接觸病患', '離開現場', '送達醫院', '出勤單位', '發生地點',
+                const headers = ['編號', '日期', '受理', '出勤', '到達現場', '接觸病患', '離開現場', '送達醫院', '出勤單位', '發生地點', 'GPS 座標',
                     '選手編號', '姓名', '性別', '年齡', '學校/單位', '緊急聯絡人', '關係', '聯絡電話',
                     '類別', '主要原因', '主訴', '過去病史', '過敏史',
                     '初評時間', '意識', 'GCS', '呼吸', '脈搏', '血壓', 'SpO2', '體溫', '血糖', '量測次數',
@@ -7446,6 +7586,7 @@
                     const tx = [listOf(d.txAirway), d.o2Device, listOf(d.txTrauma), listOf(d.txCpr), listOf(d.txMeds), listOf(d.txOther)].filter(Boolean).join('、');
                     return [
                         d.caseNo, d.date, d.t_received, d.t_dispatch, d.t_arrive, d.t_contact, d.t_leave, d.t_hospital, d.unit, d.location,
+                        d.locationGps && d.locationGps.lat ? `${d.locationGps.lat},${d.locationGps.lng}` : '',
                         d.bibNumber, d.patientName, d.sex, d.age ? `${d.age}${d.ageUnit || ''}` : '', d.schoolTeam, d.contactPerson, d.contactRelation, d.contactPhone,
                         d.category, d.mainCause, [d.complaintWhere, d.complaintHow, d.complaintDuration].filter(Boolean).join(' '), listOf(d.history), d.allergy,
                         v.time, v.avpu, v.gcsE || v.gcsV || v.gcsM ? `E${v.gcsE || '-'}V${v.gcsV || '-'}M${v.gcsM || '-'}` : '', v.resp, v.pulse,
