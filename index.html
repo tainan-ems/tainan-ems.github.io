@@ -30,6 +30,7 @@
         /* 救護紀錄表：只在列印時顯示列印版面 */
         #runPrintArea { display: none; }
         #signatureCanvas { touch-action: none; }
+        .sig-surface, .sig-surface * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; }
         @media print {
             @page { size: A4; margin: 10mm; }
             body.print-run { background: #fff; }
@@ -1159,23 +1160,27 @@
     </div>
 
     <!-- 電子簽名板 -->
-    <div id="signaturePadModal" class="fixed inset-0 z-[60] hidden bg-slate-900/80 flex items-center justify-center p-3">
-        <div class="bg-white rounded-2xl shadow-2xl max-w-xl w-full p-4 space-y-3">
+    <div id="signaturePadModal" class="fixed inset-0 z-[60] hidden bg-slate-900/80 flex items-center justify-center p-2 sm:p-4">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-xl md:max-w-3xl max-h-full overflow-y-auto p-3 sm:p-4 space-y-2.5">
             <div class="flex items-center justify-between">
                 <h3 class="font-black text-base text-slate-900"><i class="fa-solid fa-signature text-red-600 mr-1.5"></i><span id="signaturePadTitle">簽名</span></h3>
-                <button type="button" onclick="closeSignaturePad()" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center"><i class="fa-solid fa-xmark"></i></button>
+                <button type="button" onclick="closeSignaturePad()" class="w-9 h-9 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center" aria-label="關閉"><i class="fa-solid fa-xmark"></i></button>
             </div>
             <div>
                 <label for="signaturePadName" class="block text-xs font-bold text-slate-600 mb-1">簽名者姓名</label>
-                <input type="text" id="signaturePadName" class="touch-target w-full px-3 py-2 bg-slate-50 border border-slate-300 focus:border-slate-700 focus:outline-none rounded-xl font-bold text-sm text-slate-900">
+                <input type="text" id="signaturePadName" autocomplete="off" class="touch-target w-full px-3 py-2 bg-slate-50 border border-slate-300 focus:border-slate-700 focus:outline-none rounded-xl font-bold text-sm text-slate-900">
             </div>
-            <div class="relative">
-                <canvas id="signatureCanvas" class="w-full h-48 sm:h-56 bg-white border-2 border-dashed border-slate-400 rounded-xl"></canvas>
+            <div id="signaturePadStatement" class="hidden rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-sm font-bold text-amber-950 leading-relaxed"></div>
+            <p class="text-[11px] font-bold text-slate-500 pt-2"><i class="fa-solid fa-pen-nib mr-1"></i>在下方白框內簽名；用 Apple Pencil 時手掌可以靠在螢幕上</p>
+            <div id="signatureWrap" class="sig-surface relative bg-white border-2 border-dashed border-slate-400 rounded-xl">
+                <canvas id="signatureCanvas" class="block w-full h-48 sm:h-56 rounded-xl"></canvas>
+                <div class="pointer-events-none absolute left-8 right-6 bottom-[24%] border-b-2 border-slate-200"></div>
+                <span class="pointer-events-none absolute left-2.5 bottom-[24%] text-slate-300 font-black text-base leading-none">✕</span>
                 <span id="signatureHint" class="pointer-events-none absolute inset-0 flex items-center justify-center text-sm font-bold text-slate-300">請在框內簽名</span>
             </div>
             <div class="flex items-center justify-between gap-2">
-                <button type="button" onclick="clearSignaturePad()" class="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-black"><i class="fa-solid fa-eraser mr-1"></i>清除重簽</button>
-                <button type="button" onclick="confirmSignaturePad()" class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-sm font-black shadow"><i class="fa-solid fa-check mr-1"></i>確認簽名</button>
+                <button type="button" onclick="clearSignaturePad()" class="touch-target px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-sm font-black"><i class="fa-solid fa-eraser mr-1"></i>清除重簽</button>
+                <button type="button" onclick="confirmSignaturePad()" class="touch-target px-5 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-sm font-black shadow"><i class="fa-solid fa-check mr-1"></i>確認簽名</button>
             </div>
         </div>
     </div>
@@ -2418,6 +2423,7 @@
             removeKey(STORAGE_KEYS.legacyToken);
             setupAppMode();
             updateSyncUI();
+            checkPrintLinkOnLoad();
 
             window.addEventListener('online', () => {
                 resetBackoff(false);
@@ -2557,6 +2563,7 @@
                 if (!btn) return;
                 const id = btn.dataset.eventId;
                 if (btn.dataset.action === 'enter-event') enterEventWorkspace(id);
+                else if (btn.dataset.action === 'quick-run') quickRunReport(id);
                 else if (btn.dataset.action === 'toggle-hide-event') toggleHideEvent(id);
                 else if (btn.dataset.action === 'delete-event') askDeleteEvent(id);
             });
@@ -3229,8 +3236,10 @@
         function renderEventLobbyCards() {
             const grid = document.getElementById('eventCardsGrid');
             if (!grid) return;
-            const activeEvents = eventsList.filter(e => !e.hidden);
-            const hiddenEvents = eventsList.filter(e => Boolean(e.hidden));
+            // 常設的「一般個案」固定排在最前面
+            const pinFirst = list => list.filter(e => e.id === GENERAL_EVENT_ID).concat(list.filter(e => e.id !== GENERAL_EVENT_ID));
+            const activeEvents = pinFirst(eventsList.filter(e => !e.hidden));
+            const hiddenEvents = pinFirst(eventsList.filter(e => Boolean(e.hidden)));
             document.getElementById('activeEventsCount').textContent = activeEvents.length;
             document.getElementById('hiddenEventsCount').textContent = hiddenEvents.length;
 
@@ -3249,6 +3258,7 @@
             }
 
             grid.innerHTML = displayList.map(evt => {
+                if (evt.id === GENERAL_EVENT_ID) return renderGeneralEventCard(evt, isAdmin);
                 const st = eventStatsMap[evt.id] || { total: 0, red: 0, yellow: 0, draft: 0, evacuated: 0 };
                 const isAuthorized = checkClientEventAuthorized(evt.id);
                 const safeId = escapeHtml(evt.id);
@@ -3321,6 +3331,50 @@
                     </div>
                 `;
             }).join('');
+        }
+
+        /** 常設「一般個案（非賽事）」：單一個案不用先建立賽事，直接寫救護紀錄。不能刪除，只能隱藏。 */
+        function renderGeneralEventCard(evt, isAdmin) {
+            const isAuthorized = checkClientEventAuthorized(evt.id);
+            const safeId = escapeHtml(evt.id);
+            const mine = myPendingEntries(evt.id).length + myRunPending(evt.id).length;
+            return `
+                <div class="bg-white rounded-2xl shadow-sm border-2 ${evt.hidden ? 'border-slate-300 opacity-90' : 'border-red-200 hover:border-red-400'} hover:shadow-md transition overflow-hidden flex flex-col justify-between">
+                    <div class="p-4 space-y-2.5">
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="px-2.5 py-1 rounded-lg bg-red-600 text-white font-black text-xs sm:text-sm">${escapeHtml(evt.dateLabel || '常設')}</span>
+                                <h3 class="font-black text-base sm:text-lg text-slate-900">${escapeHtml(evt.title)}</h3>
+                                ${mine ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-orange-100 text-orange-900">待上傳 ${mine}</span>` : ''}
+                            </div>
+                            ${isAdmin ? `
+                                <button type="button" data-action="toggle-hide-event" data-event-id="${safeId}" title="${evt.hidden ? '取消隱藏' : '隱藏'}"
+                                    class="p-1.5 rounded-lg text-slate-400 hover:text-amber-700 hover:bg-amber-50 transition shrink-0">
+                                    <i class="fa-solid ${evt.hidden ? 'fa-eye' : 'fa-eye-slash'}"></i>
+                                </button>` : ''}
+                        </div>
+                        <p class="text-xs font-bold text-slate-600 leading-relaxed">不屬於任何賽事的單一個案（例如路上遇到、平日勤務），不用另外建立賽事，直接在這裡寫救護紀錄。</p>
+                    </div>
+                    <div class="bg-slate-50 px-4 py-3 border-t border-slate-100 grid ${isAuthorized ? 'grid-cols-2' : 'grid-cols-1'} gap-2">
+                        ${isAuthorized ? `
+                            <button type="button" data-action="quick-run" data-event-id="${safeId}"
+                                class="touch-target py-2 px-3 bg-red-600 hover:bg-red-700 text-white font-black rounded-xl text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-xs transition">
+                                <i class="fa-solid fa-plus"></i><span>寫一份救護紀錄</span>
+                            </button>` : ''}
+                        <button type="button" data-action="enter-event" data-event-id="${safeId}"
+                            class="touch-target py-2 px-3 bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 font-black rounded-xl text-xs sm:text-sm flex items-center justify-center gap-1.5 transition">
+                            <span>${isAuthorized ? '查看已寫的紀錄' : '進入唯讀脫敏檢視'}</span><i class="fa-solid fa-arrow-right"></i>
+                        </button>
+                    </div>
+                </div>`;
+        }
+
+        /** 一般個案的「寫一份救護紀錄」：進入後直接開新表單。 */
+        async function quickRunReport(eventId) {
+            await enterEventWorkspace(eventId);
+            if (activeEventId !== eventId || !currentHasFullAccess) return;
+            if (workspaceMode !== 'RUN') setWorkspaceMode('RUN', { persist: false });
+            openNewRunReport();
         }
 
         function openCreateEventModal() {
@@ -3716,7 +3770,7 @@
             runServerList = loadRunListCache(eventId) || [];
             document.getElementById('activeEventDateBadge').textContent = targetEvt.dateLabel;
             document.getElementById('activeEventTitle').textContent = targetEvt.title;
-            document.getElementById('activeEventLocation').textContent = targetEvt.location || '臺南賽道';
+            document.getElementById('activeEventLocation').textContent = targetEvt.location || (eventId === GENERAL_EVENT_ID ? '不限地點' : '臺南賽道');
             document.getElementById('loginScreen').classList.add('hidden');
             document.getElementById('eventLobbyScreen').classList.add('hidden');
             document.getElementById('emsWorkspaceScreen').classList.remove('hidden');
@@ -3740,6 +3794,7 @@
             applyWorkspaceAccessUI();
             let savedMode = 'RUN';
             try { savedMode = localStorage.getItem(WORKSPACE_MODE_KEY) || 'RUN'; } catch (e) {}
+            if (eventId === GENERAL_EVENT_ID) savedMode = 'RUN';   // 一般個案預設寫救護紀錄
             setWorkspaceMode(savedMode, { persist: false });
             rebuildDisplay();
             renderAll();
@@ -5445,7 +5500,7 @@
             ['t_leave', '離開現場'], ['t_hospital', '送達醫院'], ['t_leaveHospital', '離開醫院'], ['t_return', '返隊待命']
         ];
         const RUN_OPTS = {
-            receivedBy: ['大會醫護站', '救災救護指揮中心', '分隊自行受理'],
+            receivedBy: ['大會醫護站', '救災救護指揮中心', '自行受理'],
             sex: ['男', '女', '不詳'],
             ageUnit: ['歲', '月', '天'],
             addressMode: ['同發生地點', '不詳'],
@@ -5456,7 +5511,7 @@
             neckInjury: ['疑似頸椎受傷', '無'],
             history: ['無', '不詳', '高血壓', '糖尿病', '心臟病', '氣喘', '癲癇', '其他'],
             allergy: ['無', '不詳', '有'],
-            avpu: ['清', '聲', '痛', '否'],
+            avpu: [['清', '清醒'], ['聲', '對聲音有反應'], ['痛', '對疼痛有反應'], ['否', '無反應']],
             vitalLabel: ['現場初評', '途中', '到院檢傷', '複評'],
             pulseSite: [['', '—'], ['頸', '頸動脈'], ['股', '股動脈'], ['橈', '橈動脈']],
             woundSite: ['頭部', '臉部', '頸部', '胸部', '腹部', '背部', '骨盆', '左肩', '右肩', '左上肢', '右上肢', '左手', '右手',
@@ -5477,15 +5532,39 @@
             crewLevel: ['', 'EMT-1', 'EMT-2', 'EMT-P', '護理師', '醫師', '其他'],
             urgency: [['1', '1 級 復甦急救'], ['2', '2 級 危急'], ['3', '3 級 緊急'], ['4', '4 級 次緊急'], ['5', '5 級 非緊急']],
             receiverLevel: ['醫師', '護理師', '其他'],
-            refusalItems: ['拒絕送醫', '拒絕處置', '拒絕檢查', '拒絕固定'],
+            erTriage: [['1', '一級'], ['2', '二級'], ['3', '三級'], ['4', '四級'], ['5', '五級']],   // 到院後醫院檢傷分級
+            refusalItems: ['拒絕任何救護', '拒絕送醫'],
             signer: ['傷病患', '家屬', '關係人', '其他'],
             ohcaWitness: ['無', '有（民眾）', 'EMS 目擊'],
             yesNo: ['無', '有'],
             normalAbnormal: ['正常', '異常']
         };
         const RUN_URGENCY_LABEL = { 1: '1 級 復甦急救', 2: '2 級 危急', 3: '3 級 緊急', 4: '4 級 次緊急', 5: '5 級 非緊急' };
-        const SIG_ROLES = ['CREW', 'RECEIVER', 'REFUSAL', 'CONFIRM'];
-        const SIG_ROLE_LABELS = { CREW: '救護人員', RECEIVER: '醫院接收人員', REFUSAL: '拒絕送醫', CONFIRM: '傷病患或家屬' };
+        const ER_TRIAGE_LABEL = { 1: '一級', 2: '二級', 3: '三級', 4: '四級', 5: '五級' };
+        const REFUSAL_STATEMENT = '本人聲明：救護人員已解釋病情與送醫之需要，但我';
+        // 同車救護人員各自簽名：每位人員有自己的簽名欄（crew[i].sig），刪掉一位不會影響其他人的簽名
+        const CREW_SIG_ROLES = ['CREW', 'CREW2', 'CREW3', 'CREW4'];
+        const SIG_ROLES = ['CREW', 'CREW2', 'CREW3', 'CREW4', 'MEDDIR', 'RECEIVER', 'REFUSAL', 'CONFIRM'];
+        const SIG_ROLE_LABELS = {
+            CREW: '救護人員', CREW2: '救護人員', CREW3: '救護人員', CREW4: '救護人員', MEDDIR: '線上醫療指導醫師',
+            RECEIVER: '醫護人員', REFUSAL: '拒絕送醫', CONFIRM: '傷病患或家屬'
+        };
+        const SIG_HINTS = {
+            MEDDIR: '醫師不在現場時，可在見面時（例如到院後）打開這份紀錄補簽，或列印後在紙上簽',
+            RECEIVER: '到院交接時，請急診醫護人員（檢傷護理師或醫師）勾選檢傷分級並簽名',
+            REFUSAL: '未成年選手請由家長或監護人簽名；聯絡不上時由教練簽名並註明'
+        };
+        const NEW_BACKEND_SIG_ROLES = ['CREW2', 'CREW3', 'CREW4', 'MEDDIR'];   // 舊版雲端程式不認得的簽名欄
+        const AVPU_LABEL = { '清': '清醒', '聲': '對聲音有反應', '痛': '對疼痛有反應', '否': '無反應' };
+        // GCS 每一級的評分標準（由正常到最差）
+        const GCS_OPTS = {
+            gcsE: [['4', '4 自發性睜眼'], ['3', '3 呼喚會睜眼'], ['2', '2 疼痛刺激才睜眼'], ['1', '1 無反應'], ['NT', 'NT 無法評估（如眼睛腫脹）']],
+            gcsV: [['5', '5 說話有條理、知道人時地'], ['4', '4 答非所問、混亂'], ['3', '3 用字不當、只說單字'], ['2', '2 只發出無意義聲音'], ['1', '1 無反應'], ['NT', 'NT 無法評估（如插管）']],
+            gcsM: [['6', '6 遵從指令動作'], ['5', '5 疼痛刺激會撥開（定位）'], ['4', '4 疼痛刺激會縮回'], ['3', '3 異常屈曲（去皮質）'], ['2', '2 異常伸直（去大腦）'], ['1', '1 無反應'], ['NT', 'NT 無法評估']]
+        };
+        const SIGNER_FIELDS = { refusal: ['refusalSignerName', 'refusalRelation', 'refusalPhone'], confirm: ['confirmSignerName', 'confirmRelation', 'confirmPhone'] };
+        const GENERAL_EVENT_ID = 'EVT_GENERAL';   // 常設「一般個案（非賽事）」
+        let runBackendMissingRoles = [];          // 雲端程式還是舊版時，存不進去的簽名欄
         const RUN_KEY_LABELS = {
             status: '狀態', caseNo: '編號', date: '日期', unit: '出勤單位', receivedBy: '受案單位', location: '發生地點', locationGps: 'GPS 座標', partners: '協同處理單位',
             t_received: '受理時間', t_dispatch: '出勤時間', t_arrive: '到達現場時間', t_contact: '接觸病患時間', t_leave: '離開現場時間',
@@ -5501,10 +5580,11 @@
             ohca: '心肺功能停止', stroke: '中風評估', suspectedMI: '疑似心肌梗塞', vitals: '生命徵象', wounds: '傷口',
             txAirway: '呼吸道處置', sgaSize: 'SGA 尺寸', o2Device: '氧氣', o2Flow: '氧氣流量', txTrauma: '創傷處置', tourniquetTime: '止血帶時間',
             txCpr: '心肺復甦', aedShocks: '電擊次數', txMeds: '藥物處置', ivFluid: '輸液', txOther: '其他處置', txOtherNote: '其他處置說明',
-            carry: '搬運方式', position: '姿勢', notes: '補述', alsNotes: '給藥/高級處置', medDirector: '醫療指導醫師',
+            carry: '搬運方式', position: '姿勢', notes: '補述', alsNotes: '給藥/高級處置', medDirector: '線上醫療指導醫師',
             outcome: '送醫或未送醫', hospital: '送往醫院', hospitalReason: '送醫原則', transportBy: '後送方式', transportDetail: '後送說明',
             noTransportReason: '未送醫原因', noTransportNote: '未送醫說明', crew: '救護人員', urgency: '到院前檢傷',
-            receiverName: '醫院接收人員', receiverLevel: '接收人員級別', receiverTime: '接收時間', refusalItems: '拒絕項目',
+            erTriage: '到院檢傷分級', receiverName: '醫護人員', receiverLevel: '醫護人員職稱', receiverTime: '交接時間',
+            refusalDeclared: '拒絕醫療聲明', refusalItems: '拒絕項目',
             refusalSigner: '拒送簽名者', refusalSignerName: '拒送簽名者姓名', refusalRelation: '拒送簽名者關係', refusalPhone: '拒送簽名者電話',
             confirmSigner: '確認簽名者', confirmSignerName: '確認簽名者姓名', confirmRelation: '確認簽名者關係', confirmPhone: '確認簽名者電話',
             mciRecordId: '轉入大量傷患', mciTransferredAt: '轉入時間'
@@ -5629,6 +5709,71 @@
             return { label: label || '現場初評', time: '', avpu: '', gcsE: '', gcsV: '', gcsM: '', resp: '', pulse: '', sbp: '', dbp: '', pulseSite: '', spo2: '', temp: '', glucose: '' };
         }
 
+        /** 舊資料轉成新格式：舊的「分隊自行受理」、救護人員還沒有各自的簽名欄。可重複執行。 */
+        function normalizeRunData(d) {
+            if (!d || typeof d !== 'object') return d;
+            if (d.receivedBy === '分隊自行受理') d.receivedBy = '自行受理';
+            if (Array.isArray(d.crew)) {
+                const used = new Set();
+                d.crew.forEach(c => {
+                    if (!c || typeof c !== 'object') return;
+                    if (CREW_SIG_ROLES.includes(c.sig) && !used.has(c.sig)) used.add(c.sig);
+                    else c.sig = '';
+                });
+                d.crew.forEach(c => {
+                    if (!c || typeof c !== 'object' || c.sig) return;
+                    const r = CREW_SIG_ROLES.find(x => !used.has(x));
+                    if (r) { c.sig = r; used.add(r); }
+                });
+            }
+            return d;
+        }
+
+        function avpuLabel(v) {
+            return AVPU_LABEL[v] || v || '';
+        }
+
+        function gcsTotal(v) {
+            if (!v) return null;
+            const ok = ['gcsE', 'gcsV', 'gcsM'].every(k => /^[1-6]$/.test(String(v[k] || '')));
+            return ok ? Number(v.gcsE) + Number(v.gcsV) + Number(v.gcsM) : null;
+        }
+
+        /** 「15 分（E4 V5 M6）」；有 NT 或沒選完時只列各項。 */
+        function gcsText(v) {
+            if (!v || !(v.gcsE || v.gcsV || v.gcsM)) return '';
+            const code = `E${v.gcsE || '-'} V${v.gcsV || '-'} M${v.gcsM || '-'}`;
+            const t = gcsTotal(v);
+            return t === null ? code : `${t} 分（${code}）`;
+        }
+
+        function gcsTotalHtml(v) {
+            if (!v || !(v.gcsE || v.gcsV || v.gcsM)) return '<span class="text-slate-400">GCS 總分：三項都選好後自動加總</span>';
+            const t = gcsTotal(v);
+            if (t === null) {
+                const nt = [v.gcsE, v.gcsV, v.gcsM].includes('NT');
+                return `<span class="text-slate-600">GCS：${escapeHtml(gcsText(v))}${nt ? '（有無法評估項目，不計總分）' : '（還沒選完）'}</span>`;
+            }
+            const cls = t <= 8 ? 'text-red-700' : (t <= 12 ? 'text-amber-700' : 'text-emerald-700');
+            return `<span class="${cls}">GCS 總分 ${t} 分（E${escapeHtml(v.gcsE)} V${escapeHtml(v.gcsV)} M${escapeHtml(v.gcsM)}）${t <= 8 ? '・8 分以下注意呼吸道' : ''}</span>`;
+        }
+
+        /** 「救護人員 2 位、拒絕送醫」 */
+        function sigSummaryText(flags) {
+            if (!flags) return '';
+            const crewN = CREW_SIG_ROLES.filter(r => flags[r]).length;
+            const parts = [];
+            if (crewN) parts.push(crewN > 1 ? `救護人員 ${crewN} 位` : '救護人員');
+            ['MEDDIR', 'RECEIVER', 'REFUSAL', 'CONFIRM'].forEach(r => { if (flags[r]) parts.push(SIG_ROLE_LABELS[r]); });
+            return parts.join('、');
+        }
+
+        /** 雲端回傳的簽名欄位少了新的簽名欄 → 後端還是舊版，那些簽名存不進去。 */
+        function noteRunBackend(report) {
+            if (!report || !report.sigs || typeof report.sigs !== 'object') return;
+            runBackendMissingRoles = NEW_BACKEND_SIG_ROLES.filter(r => !Object.prototype.hasOwnProperty.call(report.sigs, r));
+        }
+
         function newRunData() {
             const evt = eventsList.find(e => e.id === activeEventId);
             const d = new Date();
@@ -5637,14 +5782,14 @@
                 status: 'DRAFT',
                 caseNo: `R${pad2(d.getMonth() + 1)}${pad2(d.getDate())}-${code}`,
                 date: todayStr(),
-                unit: '大會醫護站',
-                receivedBy: '大會醫護站',
+                unit: activeEventId === GENERAL_EVENT_ID ? '' : '大會醫護站',
+                receivedBy: activeEventId === GENERAL_EVENT_ID ? '' : '大會醫護站',
                 location: evt ? (evt.location || '') : '',
                 ageUnit: '歲',
                 valuablesMode: '未經手',
                 vitals: [emptyVital('現場初評')],
                 wounds: [],
-                crew: [{ name: staffSession ? staffSession.name : '', level: guessCrewLevel(staffSession && staffSession.role) }],
+                crew: [{ name: staffSession ? staffSession.name : '', level: guessCrewLevel(staffSession && staffSession.role), sig: 'CREW' }],
                 history: [], txAirway: [], txTrauma: [], txCpr: [], txMeds: [], txOther: [], refusalItems: [],
                 ohca: {}, stroke: {}
             };
@@ -5794,6 +5939,11 @@
                     return 'synced';
                 }
                 patchRunServerList(e.eventId, res.report);
+                noteRunBackend(res.report);
+                const lostSigs = runBackendMissingRoles.filter(r => sentSigs[r] && sentSigs[r].image);
+                if (lostSigs.length) {
+                    showToast(`雲端程式還是舊版：${[...new Set(lostSigs.map(r => SIG_ROLE_LABELS[r]))].join('、')}的簽名沒有存到雲端。請管理員更新 Apps Script 後再簽一次`, 'error');
+                }
                 const cached = loadRunFullCache(e.eventId)[e.id];
                 const sigs = Object.assign({}, cached ? cached.signatures : {});
                 Object.keys(sentSigs).forEach(role => {
@@ -5881,6 +6031,7 @@
                     return;
                 }
                 const list = res.reports || [];
+                if (list.length) noteRunBackend(list[0]);
                 saveRunListCache(eventId, list);
                 if (eventId !== activeEventId) return;
                 lastRunPullAt = Date.now();
@@ -5918,7 +6069,7 @@
                     }
                     return;
                 }
-                const sigs = Object.assign({ CREW: false, RECEIVER: false, REFUSAL: false, CONFIRM: false }, srv ? srv.sigs : {});
+                const sigs = Object.assign({ CREW: false, MEDDIR: false, RECEIVER: false, REFUSAL: false, CONFIRM: false }, srv ? srv.sigs : {});
                 Object.keys(e.sigChanges || {}).forEach(role => { sigs[role] = !!(e.sigChanges[role] && e.sigChanges[role].image); });
                 map.set(e.id, Object.assign({}, srv || { id: e.id, eventId: e.eventId, version: 0, createdAt: e.createdAtLocal || e.touchedAt, createdBy: myLabel() },
                     runSummaryLocal(e.data || {}), {
@@ -5990,7 +6141,7 @@
                 outcomeText = `未送醫${r.noTransportReason ? `：${r.noTransportReason}` : ''}`;
                 outcomeCls = 'text-emerald-800';
             }
-            const sigs = SIG_ROLES.filter(k => r.sigs && r.sigs[k]).map(k => SIG_ROLE_LABELS[k]);
+            const sigText = sigSummaryText(r.sigs);
             let pending = '';
             if (r.pendingState === 'pending') pending = '<span class="px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[11px] font-black"><i class="fa-solid fa-cloud-arrow-up mr-1"></i>尚未上傳</span>';
             else if (r.pendingState === 'conflict') pending = '<span class="px-2 py-0.5 rounded-md bg-red-600 text-white text-[11px] font-black">與他人修改衝突</span>';
@@ -6017,7 +6168,7 @@
                             ${r.urgency ? `<span class="text-slate-600">到院前檢傷 ${escapeHtml(RUN_URGENCY_LABEL[r.urgency] || r.urgency)}</span>` : ''}
                         </div>
                         <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
-                            <span class="${sigs.length ? 'text-slate-600' : 'text-slate-400'}"><i class="fa-solid fa-signature mr-1"></i>${sigs.length ? escapeHtml(sigs.join('、')) + ' 已簽' : '尚未簽名'}</span>
+                            <span class="${sigText ? 'text-slate-600' : 'text-slate-400'}"><i class="fa-solid fa-signature mr-1"></i>${sigText ? escapeHtml(sigText) + ' 已簽' : '尚未簽名'}</span>
                             ${isRunTransferred(r) ? '<span class="px-2 py-0.5 rounded-md bg-red-100 text-red-800 font-black">已轉入大量傷患</span>' : ''}
                             ${pending}
                         </div>
@@ -6212,6 +6363,7 @@
         }
 
         function showRunForm(notice) {
+            normalizeRunData(runForm.data);
             document.getElementById('runFormBody').innerHTML = renderRunFormBody();
             applyRunShowIf();
             renderRunFormNotice(notice);
@@ -6233,6 +6385,7 @@
                 if (act.dataset.rf) sel = `[data-rf="${act.dataset.rf}"]`;
                 else if (act.dataset.row) sel = `[data-row="${act.dataset.row}"][data-i="${act.dataset.i}"][data-f="${act.dataset.f}"]`;
             }
+            normalizeRunData(runForm.data);
             document.getElementById('runFormBody').innerHTML = renderRunFormBody();
             applyRunShowIf();
             updateRunFormTitle();
@@ -6300,8 +6453,10 @@
             const multi = !!opts.multi;
             return `<div class="flex flex-wrap gap-1.5">${options.map(o => {
                 const [v, l] = Array.isArray(o) ? o : [o, o];
-                return `<button type="button" data-${multi ? 'rm' : 'rc'}="${key}" data-v="${escapeHtml(v)}"
-                    class="run-chip px-2.5 py-1.5 rounded-lg border-2 text-xs font-black transition ${chipCls(isChipOn(key, v, multi), opts.tone)}">${escapeHtml(l)}</button>`;
+                const on = isChipOn(key, v, multi);
+                // check：像紙本表格一樣顯示勾選框
+                return `<button type="button" data-${multi ? 'rm' : 'rc'}="${key}" data-v="${escapeHtml(v)}" ${opts.check ? 'data-check="1"' : ''}
+                    class="run-chip px-2.5 py-1.5 rounded-lg border-2 text-xs font-black transition ${chipCls(on, opts.tone)}">${opts.check ? `<i class="fa-solid ${on ? 'fa-square-check' : 'fa-square'} mr-1"></i>` : ''}${escapeHtml(l)}</button>`;
             }).join('')}</div>`;
         }
 
@@ -6357,7 +6512,7 @@
 
         function renderVitalRows() {
             const rows = runForm.data.vitals || [];
-            const gcs = (n) => [['', '—']].concat(Array.from({ length: n }, (_, i) => [String(i + 1), String(i + 1)])).concat([['NT', 'NT']]);
+            const gcs = f => [['', '—']].concat(GCS_OPTS[f]);
             const sel = (i, f, options, label) => `<label class="block"><span class="block text-[11px] font-bold text-slate-500 mb-0.5">${label}</span>
                 <select data-row="vitals" data-i="${i}" data-f="${f}" class="${RUN_INPUT_CLS} px-1.5">${options.map(o => {
                     const [ov, ol] = Array.isArray(o) ? o : [o, o];
@@ -6376,10 +6531,11 @@
                         ${rows.length > 1 ? `<button type="button" data-row-del="vitals" data-i="${i}" class="px-2 py-1.5 rounded-lg bg-white border border-red-200 text-red-700 text-xs" title="刪除這筆"><i class="fa-solid fa-trash-can"></i></button>` : ''}
                     </div>
                     <div>
-                        <span class="block text-[11px] font-bold text-slate-500 mb-0.5">意識（清／聲／痛／否）</span>
-                        <div class="flex gap-1.5">${RUN_OPTS.avpu.map(a => `<button type="button" data-row-chip="vitals" data-i="${i}" data-f="avpu" data-v="${a}" class="run-chip flex-1 py-1.5 rounded-lg border-2 text-sm font-black ${chipCls(v.avpu === a)}">${a}</button>`).join('')}</div>
+                        <span class="block text-[11px] font-bold text-slate-500 mb-0.5">意識狀態</span>
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">${RUN_OPTS.avpu.map(([a, l]) => `<button type="button" data-row-chip="vitals" data-i="${i}" data-f="avpu" data-v="${a}" class="${avpuChipCls(v.avpu === a)}">${l}</button>`).join('')}</div>
                     </div>
-                    <div class="grid grid-cols-3 gap-1.5">${sel(i, 'gcsE', gcs(4), 'GCS E')}${sel(i, 'gcsV', gcs(5), 'GCS V')}${sel(i, 'gcsM', gcs(6), 'GCS M')}</div>
+                    <div class="grid grid-cols-3 gap-1.5">${sel(i, 'gcsE', gcs('gcsE'), 'GCS E 睜眼')}${sel(i, 'gcsV', gcs('gcsV'), 'GCS V 語言')}${sel(i, 'gcsM', gcs('gcsM'), 'GCS M 運動')}</div>
+                    <div data-gcs-total="${i}" class="text-[11px] font-black -mt-1">${gcsTotalHtml(v)}</div>
                     <div class="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
                         ${num(i, 'resp', '呼吸 次/分')}${num(i, 'pulse', '脈搏 次/分')}${num(i, 'sbp', '收縮壓')}${num(i, 'dbp', '舒張壓')}
                         ${sel(i, 'pulseSite', RUN_OPTS.pulseSite, '摸得到')}${num(i, 'spo2', 'SpO2 %')}
@@ -6387,6 +6543,10 @@
                     <div class="grid grid-cols-2 gap-1.5">${num(i, 'temp', '體溫 ℃')}${num(i, 'glucose', '血糖 mg/dL')}</div>
                 </div>`).join('') +
                 `<button type="button" data-row-add="vitals" class="w-full py-2 rounded-xl border-2 border-dashed border-slate-300 text-slate-600 text-xs font-black hover:bg-slate-50"><i class="fa-solid fa-plus mr-1"></i>新增一次量測</button>`;
+        }
+
+        function avpuChipCls(on) {
+            return `run-chip px-1 py-2 rounded-lg border-2 text-xs sm:text-sm font-black leading-tight ${chipCls(on)}`;
         }
 
         function renderWoundRows() {
@@ -6409,12 +6569,15 @@
         function renderCrewRows() {
             const rows = runForm.data.crew || [];
             return rows.map((c, i) => `
-                <div class="grid grid-cols-12 gap-1.5 items-end">
-                    <label class="col-span-6"><span class="block text-[11px] font-bold text-slate-500 mb-0.5">救護人員 ${i + 1}</span>
-                        <input type="text" data-row="crew" data-i="${i}" data-f="name" value="${escapeHtml(c.name || '')}" class="${RUN_INPUT_CLS}"></label>
-                    <label class="col-span-5"><span class="block text-[11px] font-bold text-slate-500 mb-0.5">級別</span>
-                        <select data-row="crew" data-i="${i}" data-f="level" class="${RUN_INPUT_CLS} px-1.5">${RUN_OPTS.crewLevel.map(o => `<option value="${o}" ${c.level === o ? 'selected' : ''}>${o || '—'}</option>`).join('')}</select></label>
-                    ${rows.length > 1 ? `<button type="button" data-row-del="crew" data-i="${i}" class="col-span-1 h-11 rounded-lg bg-white border border-red-200 text-red-700 text-xs" title="刪除"><i class="fa-solid fa-trash-can"></i></button>` : ''}
+                <div class="border border-slate-200 rounded-xl p-2.5 space-y-2 bg-slate-50/60">
+                    <div class="grid grid-cols-12 gap-1.5 items-end">
+                        <label class="col-span-6"><span class="block text-[11px] font-bold text-slate-500 mb-0.5">救護人員 ${i + 1}</span>
+                            <input type="text" data-row="crew" data-i="${i}" data-f="name" value="${escapeHtml(c.name || '')}" class="${RUN_INPUT_CLS}"></label>
+                        <label class="col-span-5"><span class="block text-[11px] font-bold text-slate-500 mb-0.5">級別</span>
+                            <select data-row="crew" data-i="${i}" data-f="level" class="${RUN_INPUT_CLS} px-1.5">${RUN_OPTS.crewLevel.map(o => `<option value="${o}" ${c.level === o ? 'selected' : ''}>${o || '—'}</option>`).join('')}</select></label>
+                        ${rows.length > 1 ? `<button type="button" data-row-del="crew" data-i="${i}" class="col-span-1 h-11 rounded-lg bg-white border border-red-200 text-red-700 text-xs" title="刪除這位人員"><i class="fa-solid fa-trash-can"></i></button>` : ''}
+                    </div>
+                    ${CREW_SIG_ROLES.includes(c.sig) ? `<div data-sig-box="${c.sig}">${renderSigBox(c.sig)}</div>` : ''}
                 </div>`).join('') +
                 (rows.length < 4 ? `<button type="button" data-row-add="crew" class="w-full py-2 rounded-xl border-2 border-dashed border-slate-300 text-slate-600 text-xs font-black hover:bg-slate-50"><i class="fa-solid fa-plus mr-1"></i>新增同車人員</button>` : '');
         }
@@ -6541,7 +6704,9 @@
                         if (res.ok && res.address) place = res.address;
                         else if (!isSessionProblem(res)) note = res.error || '';
                     } catch (e) {
-                        note = '網路不穩，先記座標';
+                        const m = String((e && e.message) || '');
+                        note = /不支援的功能/.test(m) ? '雲端程式還沒更新到最新版，暫時查不到地址（請管理員更新 Apps Script）'
+                            : (navigator.onLine ? `${m || '查詢地址失敗'}，先記座標` : '目前離線，先記座標，地址可之後補上');
                     }
                 } else {
                     note = '目前離線，先記座標，地址可之後補上';
@@ -6591,7 +6756,10 @@
                     ${rfInput('unit', '出勤單位／車號', { placeholder: '大會醫護站、安南91…' })}
                     ${rfInput('partners', '協同處理單位', { placeholder: '如：安南91、110' })}
                 </div>
-                ${rfGroup('受案單位', rfChips('receivedBy', RUN_OPTS.receivedBy))}
+                <div>
+                    ${rfGroup('受案單位', rfChips('receivedBy', RUN_OPTS.receivedBy))}
+                    <p class="text-[11px] font-bold text-slate-500 mt-1">路上遇到、巡場發現、民眾直接找上救護車 → 選「自行受理」；119 派遣 → 選「救災救護指揮中心」</p>
+                </div>
                 <div>
                     <span class="${RUN_LABEL_CLS}">發生地點</span>
                     <input type="text" data-rf="location" value="${escapeHtml(d.location || '')}" class="${RUN_INPUT_CLS}" placeholder="手動輸入，或按下方按鈕一鍵帶入">
@@ -6709,11 +6877,12 @@
                 ${rfGroup('搬運方式', rfChips('carry', RUN_OPTS.carry))}
                 ${rfGroup('姿勢', rfChips('position', RUN_OPTS.position))}
                 ${rfInput('notes', '補述', { multiline: true, rows: 3, placeholder: '處置經過、病況變化、醫療指導內容…' })}
-                <details class="border border-slate-200 rounded-xl p-2.5">
+                <details class="border border-slate-200 rounded-xl p-2.5" ${d.alsNotes || d.medDirector || runForm.signatures.MEDDIR ? 'open' : ''}>
                     <summary class="text-xs font-black text-slate-700 cursor-pointer">給藥與高級處置（限 EMT-P，需要時展開）</summary>
                     <div class="space-y-2 mt-2">
                         ${rfInput('alsNotes', '給藥（藥名、劑量、途徑、時間）與高級處置', { multiline: true, rows: 3 })}
-                        ${rfInput('medDirector', '醫療指導醫師')}
+                        ${rfInput('medDirector', '線上醫療指導醫師')}
+                        <div data-sig-box="MEDDIR">${renderSigBox('MEDDIR', SIG_HINTS.MEDDIR)}</div>
                     </div>
                 </details>`;
 
@@ -6736,32 +6905,39 @@
 
             const signs = `
                 ${rfGroup('到院前檢傷（危急度）', rfChips('urgency', RUN_OPTS.urgency, { tone: 'red' }))}
-                <div id="runCrewRows" class="space-y-2">${renderCrewRows()}</div>
-                <div data-sig-box="CREW">${renderSigBox('CREW')}</div>
+                <div>
+                    <span class="${RUN_LABEL_CLS}">救護人員（同車每位各自簽名）</span>
+                    <div id="runCrewRows" class="space-y-2">${renderCrewRows()}</div>
+                </div>
                 <div data-show-if="outcome=送醫" class="space-y-2.5 border-t border-slate-200 pt-3">
-                    <div class="text-xs font-black text-slate-800">醫院接收</div>
+                    <div class="text-xs font-black text-slate-800">醫護人員簽名（到院交接）</div>
+                    ${rfGroup('檢傷分級（到院後醫院檢傷）', rfChips('erTriage', RUN_OPTS.erTriage, { check: true }))}
                     <div class="grid grid-cols-12 gap-2.5">
-                        ${rfInput('receiverName', '接收人員姓名', { cls: 'col-span-6' })}
-                        ${rfTime('receiverTime', '接收時間', 'col-span-6')}
+                        ${rfInput('receiverName', '醫護人員姓名', { cls: 'col-span-6' })}
+                        ${rfTime('receiverTime', '交接時間', 'col-span-6')}
                     </div>
-                    ${rfGroup('級別', rfChips('receiverLevel', RUN_OPTS.receiverLevel))}
-                    <div data-sig-box="RECEIVER">${renderSigBox('RECEIVER', '交給急診時請接收的醫護人員簽名')}</div>
+                    ${rfGroup('職稱', rfChips('receiverLevel', RUN_OPTS.receiverLevel))}
+                    <div data-sig-box="RECEIVER">${renderSigBox('RECEIVER', SIG_HINTS.RECEIVER)}</div>
                 </div>
                 <div data-show-if="noTransportReason=拒送" class="space-y-2.5 border-t border-slate-200 pt-3">
-                    <div class="text-xs font-black text-slate-800">拒絕送醫（切結）</div>
-                    ${rfGroup('拒絕項目', rfChips('refusalItems', RUN_OPTS.refusalItems, { multi: true }))}
-                    ${rfGroup('簽名者', rfChips('refusalSigner', RUN_OPTS.signer))}
+                    <div class="text-xs font-black text-slate-800">拒絕送醫簽名</div>
+                    <div class="rounded-xl border-2 border-slate-300 bg-white p-3 space-y-2">
+                        ${rfBool('refusalDeclared', '拒絕醫療聲明')}
+                        <p class="text-sm font-bold text-slate-800 leading-relaxed">${REFUSAL_STATEMENT}</p>
+                        ${rfChips('refusalItems', RUN_OPTS.refusalItems.concat((Array.isArray(d.refusalItems) ? d.refusalItems : []).filter(x => !RUN_OPTS.refusalItems.includes(x))), { multi: true, check: true })}
+                    </div>
+                    ${rfGroup('簽名者（選「傷病患」或「家屬」會帶入前面填的資料）', rfChips('refusalSigner', RUN_OPTS.signer))}
                     <div class="grid grid-cols-12 gap-2.5">
                         ${rfInput('refusalSignerName', '姓名', { cls: 'col-span-7 sm:col-span-5' })}
                         ${rfInput('refusalRelation', '與傷病患關係', { cls: 'col-span-5 sm:col-span-3' })}
                         ${rfInput('refusalPhone', '電話', { cls: 'col-span-12 sm:col-span-4', type: 'tel' })}
                     </div>
-                    <div data-sig-box="REFUSAL">${renderSigBox('REFUSAL', '未成年選手請由家長或監護人簽名；聯絡不上時由教練簽名並註明')}</div>
+                    <div data-sig-box="REFUSAL">${renderSigBox('REFUSAL', SIG_HINTS.REFUSAL)}</div>
                 </div>
                 <details class="border-t border-slate-200 pt-3">
                     <summary class="text-xs font-black text-slate-700 cursor-pointer">傷病患或家屬確認簽名（選填）</summary>
                     <div class="space-y-2.5 mt-2">
-                        ${rfGroup('簽名者', rfChips('confirmSigner', RUN_OPTS.signer))}
+                        ${rfGroup('簽名者（選「傷病患」或「家屬」會帶入前面填的資料）', rfChips('confirmSigner', RUN_OPTS.signer))}
                         <div class="grid grid-cols-12 gap-2.5">
                             ${rfInput('confirmSignerName', '姓名', { cls: 'col-span-7 sm:col-span-5' })}
                             ${rfInput('confirmRelation', '關係', { cls: 'col-span-5 sm:col-span-3' })}
@@ -6805,7 +6981,10 @@
             document.querySelectorAll(`#runFormBody [data-rc="${key}"], #runFormBody [data-rm="${key}"]`).forEach(btn => {
                 const multi = btn.hasAttribute('data-rm');
                 const tone = RUN_RED_CHIP_KEYS.includes(key) ? 'red' : '';
-                btn.className = `run-chip px-2.5 py-1.5 rounded-lg border-2 text-xs font-black transition ${chipCls(isChipOn(key, btn.dataset.v, multi), tone)}`;
+                const on = isChipOn(key, btn.dataset.v, multi);
+                btn.className = `run-chip px-2.5 py-1.5 rounded-lg border-2 text-xs font-black transition ${chipCls(on, tone)}`;
+                const icon = btn.dataset.check ? btn.querySelector('i') : null;
+                if (icon) icon.className = `fa-solid ${on ? 'fa-square-check' : 'fa-square'} mr-1`;
             });
         }
 
@@ -6822,8 +7001,35 @@
         function rerenderSigBox(role) {
             const box = document.querySelector(`#runFormBody [data-sig-box="${role}"]`);
             if (!box) return;
-            const hint = { RECEIVER: '交給急診時請接收的醫護人員簽名', REFUSAL: '未成年選手請由家長或監護人簽名；聯絡不上時由教練簽名並註明' }[role];
+            const hint = SIG_HINTS[role];
             box.innerHTML = renderSigBox(role, hint);
+        }
+
+        /** 傷病患／家屬簽名：選「傷病患」帶入前面填的姓名，選「家屬」帶入緊急聯絡人。手動打過的字不會被蓋掉。 */
+        function autofillSigner(kind, who, opts) {
+            if (!runForm || !SIGNER_FIELDS[kind]) return;
+            const d = runForm.data;
+            let vals = ['', '', ''];
+            if (who === '傷病患') vals = [d.patientName, '本人', ''];
+            else if (who === '家屬') vals = [d.contactPerson, d.contactRelation, d.contactPhone];
+            const auto = runForm.signerAuto || (runForm.signerAuto = {});
+            let changed = false;
+            SIGNER_FIELDS[kind].forEach((k, i) => {
+                const cur = String(d[k] || '');
+                const mine = Object.prototype.hasOwnProperty.call(auto, k) ? auto[k] : null;
+                if (cur !== '' && cur !== mine) return;
+                const v = cleanText(vals[i] || '', 40);
+                auto[k] = v;
+                if (cur === v) return;
+                d[k] = v;
+                changed = true;
+                const input = document.querySelector(`#runFormBody [data-rf="${k}"]`);
+                if (input) input.value = v;
+            });
+            if (changed) markRunDirty();
+            if (opts && opts.quiet) return;
+            if (who === '傷病患' && !d.patientName) showToast('前面還沒填傷病患姓名：填好後會自動帶到這裡', 'info');
+            if (who === '家屬' && !d.contactPerson) showToast('前面沒有填緊急聯絡人：請直接輸入家屬姓名', 'info');
         }
 
         function runRosterAutofill(bib) {
@@ -6846,6 +7052,12 @@
                     filled++;
                 }
             });
+            if (filled) {
+                ['refusal', 'confirm'].forEach(k => {
+                    const who = d[k + 'Signer'];
+                    if (who === '傷病患' || who === '家屬') autofillSigner(k, who, { quiet: true });
+                });
+            }
             hint.textContent = filled ? `已帶入名冊：${m.name || ''}` : `名冊：${m.name || ''}｜${m.school || ''}`;
             hint.className = 'text-[11px] font-bold text-emerald-700 mt-0.5 min-h-[1rem]';
         }
@@ -6859,12 +7071,22 @@
                 if (t.dataset.rf === 'bibNumber') runRosterAutofill(t.value.trim());
                 if (t.dataset.rf === 'hospital') refreshHospitalChips();
                 if (['caseNo', 'patientName', 'bibNumber'].includes(t.dataset.rf)) updateRunFormTitle();
+                if (['patientName', 'contactPerson', 'contactRelation', 'contactPhone'].includes(t.dataset.rf)) {
+                    ['refusal', 'confirm'].forEach(k => {
+                        const who = runForm.data[k + 'Signer'];
+                        if (who === '傷病患' || who === '家屬') autofillSigner(k, who, { quiet: true });
+                    });
+                }
             } else if (t.dataset.row) {
                 const rows = runForm.data[t.dataset.row];
                 const i = Number(t.dataset.i);
                 if (Array.isArray(rows) && rows[i]) {
                     rows[i][t.dataset.f] = t.value;
                     markRunDirty();
+                    if (t.dataset.row === 'vitals' && /^gcs/.test(t.dataset.f || '')) {
+                        const box = document.querySelector(`#runFormBody [data-gcs-total="${i}"]`);
+                        if (box) box.innerHTML = gcsTotalHtml(rows[i]);
+                    }
                 }
             }
         }
@@ -6886,6 +7108,7 @@
                 const cur = getPath(d, key);
                 const next = String(cur || '') === btn.dataset.v ? '' : btn.dataset.v;
                 setPath(d, key, next);
+                if ((key === 'refusalSigner' || key === 'confirmSigner') && next) autofillSigner(key === 'refusalSigner' ? 'refusal' : 'confirm', next);
                 if (key === 'category') {
                     const list = next === '創傷' ? RUN_OPTS.causeTrauma : RUN_OPTS.causeNonTrauma;
                     if (d.mainCause && !list.includes(d.mainCause)) d.mainCause = '';
@@ -6955,7 +7178,7 @@
                 if (!rows || !rows[i]) return;
                 rows[i][btn.dataset.f] = rows[i][btn.dataset.f] === btn.dataset.v ? '' : btn.dataset.v;
                 btn.parentElement.querySelectorAll('[data-row-chip]').forEach(b => {
-                    b.className = `run-chip flex-1 py-1.5 rounded-lg border-2 text-sm font-black ${chipCls(rows[i][b.dataset.f] === b.dataset.v)}`;
+                    b.className = avpuChipCls(rows[i][b.dataset.f] === b.dataset.v);
                 });
                 markRunDirty();
                 return;
@@ -6975,7 +7198,10 @@
                 if (!Array.isArray(d[name])) d[name] = [];
                 if (name === 'vitals') d.vitals.push(emptyVital(d.vitals.length ? '複評' : '現場初評'));
                 else if (name === 'wounds') d.wounds.push({ site: '', type: '', size: '', note: '' });
-                else if (name === 'crew') d.crew.push({ name: '', level: '' });
+                else if (name === 'crew') {
+                    const used = new Set(d.crew.map(c => c && c.sig));
+                    d.crew.push({ name: '', level: '', sig: CREW_SIG_ROLES.find(r => !used.has(r)) || '' });
+                }
                 rerenderRunRows(name);
                 markRunDirty();
                 return;
@@ -6983,6 +7209,10 @@
             if (btn.dataset.rowDel) {
                 const name = btn.dataset.rowDel;
                 const i = Number(btn.dataset.i);
+                if (name === 'crew') {
+                    deleteCrewRow(i);
+                    return;
+                }
                 if (Array.isArray(d[name])) d[name].splice(i, 1);
                 rerenderRunRows(name);
                 markRunDirty();
@@ -7003,6 +7233,30 @@
                 });
                 return;
             }
+        }
+
+        /** 刪除一位救護人員：他簽過名就一併刪除簽名（其他人的簽名不受影響）。 */
+        async function deleteCrewRow(i) {
+            if (!runForm) return;
+            const form = runForm;
+            const row = (form.data.crew || [])[i];
+            if (!row) return;
+            if (row.sig && form.signatures[row.sig]) {
+                const ok = await confirmDialog({
+                    title: '刪除這位救護人員？',
+                    message: `${row.name || '這位人員'}已經簽名，刪除後他的簽名也會一起刪除。`,
+                    okLabel: '刪除人員與簽名',
+                    danger: true
+                });
+                if (!ok || runForm !== form) return;
+                delete form.signatures[row.sig];
+                form.sigChanges[row.sig] = null;
+            }
+            const idx = form.data.crew.indexOf(row);
+            if (idx === -1) return;
+            form.data.crew.splice(idx, 1);
+            rerenderRunRows('crew');
+            markRunDirty();
         }
 
         // ---------- 儲存／關閉／刪除 ----------
@@ -7062,8 +7316,18 @@
                 if (!d.outcome) missing.push('送醫或未送醫');
                 if (d.outcome === '送醫' && !d.hospital) missing.push('送往醫院');
                 if (d.outcome === '未送醫' && !d.noTransportReason) missing.push('未送醫原因');
-                if (!runForm.signatures.CREW) missing.push('救護人員簽名');
-                if (d.outcome === '未送醫' && d.noTransportReason === '拒送' && !runForm.signatures.REFUSAL) missing.push('拒絕送醫簽名');
+                const crewRows = (d.crew || []).filter(c => c && (c.name || c.level));
+                const unsignedCrew = crewRows.filter(c => !(c.sig && runForm.signatures[c.sig]));
+                if (!crewRows.length) {
+                    if (!CREW_SIG_ROLES.some(r => runForm.signatures[r])) missing.push('救護人員簽名');
+                } else if (unsignedCrew.length) {
+                    missing.push('救護人員簽名：' + unsignedCrew.map(c => c.name || '未填姓名的人員').join('、'));
+                }
+                if (d.outcome === '未送醫' && d.noTransportReason === '拒送') {
+                    if (d.refusalDeclared !== true) missing.push('勾選「拒絕醫療聲明」');
+                    if (!(Array.isArray(d.refusalItems) && d.refusalItems.length)) missing.push('勾選拒絕任何救護或拒絕送醫');
+                    if (!runForm.signatures.REFUSAL) missing.push('拒絕送醫簽名');
+                }
                 if (missing.length) {
                     const ok = await confirmDialog({
                         title: '還有項目沒填',
@@ -7166,32 +7430,80 @@
         }
 
         // ---------- 電子簽名 ----------
+        // iPad + Apple Pencil：只追蹤一支筆（或一根手指），用筆時忽略手掌；取樣點補齊、筆壓粗細、平板簽名框加大
+        function crewRowForRole(role) {
+            const rows = runForm && Array.isArray(runForm.data.crew) ? runForm.data.crew : [];
+            return rows.find(c => c && c.sig === role) || null;
+        }
+
         function openSignaturePad(role) {
             if (!runForm) return;
             const d = runForm.data;
-            const names = {
-                CREW: (d.crew && d.crew[0] && d.crew[0].name) || (staffSession ? staffSession.name : ''),
-                RECEIVER: d.receiverName || '',
-                REFUSAL: d.refusalSignerName || '',
-                CONFIRM: d.confirmSignerName || ''
-            };
-            sigPad = { role, drawing: false, hasInk: false, points: 0 };
+            const isCrew = CREW_SIG_ROLES.includes(role);
+            let name = '';
+            if (isCrew) {
+                const row = crewRowForRole(role);
+                name = (row && row.name) || (role === 'CREW' && staffSession ? staffSession.name : '');
+            } else {
+                name = { MEDDIR: d.medDirector, RECEIVER: d.receiverName, REFUSAL: d.refusalSignerName, CONFIRM: d.confirmSignerName }[role] || '';
+            }
+            if (runBackendMissingRoles.includes(role)) {
+                showToast(`雲端程式還是舊版：${SIG_ROLE_LABELS[role]}的簽名暫時存不到雲端，請管理員先更新 Apps Script`, 'warning');
+            }
+            sigPad = { role, activeId: null, activeType: '', penSeen: false, lastPenAt: 0, hasInk: false, points: 0, bbox: null, ratio: 1, last: null, mid: null };
             document.getElementById('signaturePadTitle').textContent = `${SIG_ROLE_LABELS[role]}簽名`;
-            document.getElementById('signaturePadName').value = names[role] || '';
+            // 拒絕送醫：簽名的人要看得到自己聲明的內容
+            const statement = document.getElementById('signaturePadStatement');
+            if (role === 'REFUSAL') {
+                const items = Array.isArray(d.refusalItems) ? d.refusalItems : [];
+                const box = on => (on ? '■' : '□');
+                statement.textContent = `${box(d.refusalDeclared === true)}拒絕醫療聲明：${REFUSAL_STATEMENT}${box(items.includes('拒絕任何救護'))}拒絕任何救護 ${box(items.includes('拒絕送醫'))}拒絕送醫`;
+                statement.classList.remove('hidden');
+            } else {
+                statement.textContent = '';
+                statement.classList.add('hidden');
+            }
+            document.getElementById('signaturePadName').value = name || '';
             document.getElementById('signaturePadModal').classList.remove('hidden');
+            setupSignatureCanvas(false);
+            document.getElementById('signatureHint').classList.remove('hidden');
+        }
+
+        /** 依螢幕大小決定簽名框高度，並把畫布解析度對齊螢幕；keep=true 時保留已簽的內容（轉向時）。 */
+        function setupSignatureCanvas(keep) {
             const canvas = document.getElementById('signatureCanvas');
-            const ratio = Math.max(window.devicePixelRatio || 1, 1);
+            if (!canvas || !sigPad) return;
+            const vw = window.innerWidth || 0;
+            const vh = window.innerHeight || 0;
+            const tablet = Math.min(vw, vh) >= 600;
+            const cssH = tablet ? Math.round(Math.max(240, Math.min(vh * 0.42, 380))) : Math.round(Math.max(170, Math.min(vh * 0.3, 230)));
+            canvas.style.height = cssH + 'px';
+            const ratio = Math.min(Math.max(window.devicePixelRatio || 1, 1), 3);
             const rect = canvas.getBoundingClientRect();
-            canvas.width = Math.max(Math.round(rect.width * ratio), 300);
-            canvas.height = Math.max(Math.round(rect.height * ratio), 120);
+            const w = Math.max(Math.round(rect.width * ratio), 300);
+            const h = Math.max(Math.round(rect.height * ratio), 120);
+            let snap = null;
+            if (keep && sigPad.hasInk && canvas.width && canvas.height) {
+                snap = document.createElement('canvas');
+                snap.width = canvas.width;
+                snap.height = canvas.height;
+                snap.getContext('2d').drawImage(canvas, 0, 0);
+            }
+            canvas.width = w;
+            canvas.height = h;
             const ctx = canvas.getContext('2d');
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
             ctx.lineCap = 'round';
             ctx.lineJoin = 'round';
             ctx.strokeStyle = '#0f172a';
-            ctx.lineWidth = 2.6 * ratio;
+            ctx.fillStyle = '#0f172a';
+            if (snap) {
+                const k = Math.min(w / snap.width, h / snap.height);
+                ctx.drawImage(snap, 0, 0, snap.width * k, snap.height * k);
+                const b = sigPad.bbox;
+                if (b) sigPad.bbox = { x0: b.x0 * k, y0: b.y0 * k, x1: b.x1 * k, y1: b.y1 * k };
+            }
             sigPad.ratio = ratio;
-            document.getElementById('signatureHint').classList.remove('hidden');
+            sigPad.cssW = rect.width;
         }
 
         function closeSignaturePad() {
@@ -7203,66 +7515,204 @@
         function clearSignaturePad() {
             const canvas = document.getElementById('signatureCanvas');
             canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
-            if (sigPad) {
-                sigPad.hasInk = false;
-                sigPad.points = 0;
-            }
+            if (sigPad) Object.assign(sigPad, { hasInk: false, points: 0, bbox: null, activeId: null, activeType: '', last: null, mid: null, penSeen: false, touchUndo: null });
             document.getElementById('signatureHint').classList.remove('hidden');
         }
 
-        function sigPoint(canvas, ev) {
-            const rect = canvas.getBoundingClientRect();
-            return [(ev.clientX - rect.left) * (canvas.width / rect.width), (ev.clientY - rect.top) * (canvas.height / rect.height)];
+        function sigPointFrom(canvas, rect, ev) {
+            const x = (ev.clientX - rect.left) * (canvas.width / rect.width);
+            const y = (ev.clientY - rect.top) * (canvas.height / rect.height);
+            // Apple Pencil 有筆壓：輕細重粗；手指、滑鼠固定粗細
+            const pen = ev.pointerType === 'pen';
+            const pressure = pen && ev.pressure > 0 ? Math.min(ev.pressure, 1) : 0.5;
+            const w = (pen ? 1.5 + pressure * 3.2 : 3) * sigPad.ratio;
+            return { x, y, w };
+        }
+
+        function sigCtx() {
+            return document.getElementById('signatureCanvas').getContext('2d');
+        }
+
+        function sigGrowBox(p) {
+            const m = p.w;
+            const b = sigPad.bbox;
+            if (!b) sigPad.bbox = { x0: p.x - m, y0: p.y - m, x1: p.x + m, y1: p.y + m };
+            else {
+                b.x0 = Math.min(b.x0, p.x - m);
+                b.y0 = Math.min(b.y0, p.y - m);
+                b.x1 = Math.max(b.x1, p.x + m);
+                b.y1 = Math.max(b.y1, p.y + m);
+            }
+            sigPad.points++;
+            if (!sigPad.hasInk && sigPad.points >= 4) {
+                sigPad.hasInk = true;
+                document.getElementById('signatureHint').classList.add('hidden');
+            }
+        }
+
+        function sigStart(p) {
+            const ctx = sigCtx();
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.w / 2, 0, Math.PI * 2);
+            ctx.fill();
+            sigPad.last = p;
+            sigPad.mid = { x: p.x, y: p.y };
+            sigGrowBox(p);
+        }
+
+        /** 以前後兩點的中點畫二次曲線，筆畫比直線連接平順。 */
+        function sigExtend(p) {
+            const last = sigPad.last;
+            if (!last) return;
+            if (Math.abs(p.x - last.x) < 0.4 && Math.abs(p.y - last.y) < 0.4) return;
+            const mid = { x: (last.x + p.x) / 2, y: (last.y + p.y) / 2 };
+            const ctx = sigCtx();
+            ctx.lineWidth = (last.w + p.w) / 2;
+            ctx.beginPath();
+            ctx.moveTo(sigPad.mid.x, sigPad.mid.y);
+            ctx.quadraticCurveTo(last.x, last.y, mid.x, mid.y);
+            ctx.stroke();
+            sigPad.mid = mid;
+            sigPad.last = p;
+            sigGrowBox(p);
+        }
+
+        /** 手指（可能是手掌）開始畫之前先存一份畫面：如果馬上換成筆，就把這一筆擦掉。 */
+        function sigSnapshot() {
+            const canvas = document.getElementById('signatureCanvas');
+            let snap = null;
+            try {
+                snap = document.createElement('canvas');
+                snap.width = canvas.width;
+                snap.height = canvas.height;
+                snap.getContext('2d').drawImage(canvas, 0, 0);
+            } catch (e) {
+                snap = null;
+            }
+            sigPad.touchUndo = { snap, bbox: sigPad.bbox ? Object.assign({}, sigPad.bbox) : null, points: sigPad.points, hasInk: sigPad.hasInk, endedAt: 0 };
+        }
+
+        /** 筆放下時，剛剛（還在畫或 0.6 秒內才結束）的手指筆畫多半是手掌碰到的：還原成那之前的樣子。 */
+        function sigUndoPalmStroke() {
+            const u = sigPad.touchUndo;
+            sigPad.touchUndo = null;
+            if (!u || !u.snap || !u.endedAt || Date.now() - u.endedAt > 600) return;
+            const canvas = document.getElementById('signatureCanvas');
+            const ctx = canvas.getContext('2d');
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(u.snap, 0, 0);
+            sigPad.bbox = u.bbox;
+            sigPad.points = u.points;
+            sigPad.hasInk = u.hasInk;
+            document.getElementById('signatureHint').classList.toggle('hidden', sigPad.hasInk);
+        }
+
+        function sigFinish() {
+            if (!sigPad) return;
+            if (sigPad.activeType === 'touch' && sigPad.touchUndo) sigPad.touchUndo.endedAt = Date.now();
+            if (sigPad.last && sigPad.mid) {
+                const ctx = sigCtx();
+                ctx.lineWidth = sigPad.last.w;
+                ctx.beginPath();
+                ctx.moveTo(sigPad.mid.x, sigPad.mid.y);
+                ctx.lineTo(sigPad.last.x, sigPad.last.y);
+                ctx.stroke();
+            }
+            sigPad.last = null;
+            sigPad.mid = null;
+            sigPad.activeId = null;
+            sigPad.activeType = '';
         }
 
         function bindSignatureCanvas() {
             const canvas = document.getElementById('signatureCanvas');
+            const wrap = document.getElementById('signatureWrap') || canvas;
+            // 不讓 Safari 把簽名的筆畫當成捲動、縮放或選取文字
+            ['touchstart', 'touchmove'].forEach(type => wrap.addEventListener(type, ev => { if (sigPad) ev.preventDefault(); }, { passive: false }));
+            const notePen = ev => {
+                if (sigPad && ev.pointerType === 'pen') {
+                    sigPad.penSeen = true;
+                    sigPad.lastPenAt = Date.now();
+                }
+            };
+            canvas.addEventListener('pointerover', notePen);
             canvas.addEventListener('pointerdown', ev => {
                 if (!sigPad) return;
+                notePen(ev);
+                if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+                if (ev.pointerType === 'touch') {
+                    // 用筆簽名時，手掌、手指碰到一律忽略（3 秒沒用筆才恢復手指簽名）
+                    if (sigPad.penSeen && Date.now() - sigPad.lastPenAt < 3000) return;
+                    if ((ev.width || 0) > 70 || (ev.height || 0) > 70) return;   // 大面積接觸＝手掌
+                }
+                if (sigPad.activeId !== null && sigPad.activeId !== ev.pointerId) {
+                    // 正在畫的是手指（可能是手掌）而筆放下來了 → 換筆接手；其他第二根手指一律忽略
+                    if (!(ev.pointerType === 'pen' && sigPad.activeType !== 'pen')) return;
+                    sigFinish();
+                }
+                if (ev.pointerType === 'pen') sigUndoPalmStroke();
                 ev.preventDefault();
                 try { canvas.setPointerCapture(ev.pointerId); } catch (e) {}
-                sigPad.drawing = true;
-                const [x, y] = sigPoint(canvas, ev);
-                const ctx = canvas.getContext('2d');
-                ctx.beginPath();
-                ctx.moveTo(x, y);
-                ctx.lineTo(x + 0.1, y + 0.1);
-                ctx.stroke();
-                sigPad.last = [x, y];
+                sigPad.activeId = ev.pointerId;
+                sigPad.activeType = ev.pointerType || 'mouse';
+                if (sigPad.activeType === 'touch') sigSnapshot();
+                else sigPad.touchUndo = null;
+                sigStart(sigPointFrom(canvas, canvas.getBoundingClientRect(), ev));
             });
             canvas.addEventListener('pointermove', ev => {
-                if (!sigPad || !sigPad.drawing) return;
-                ev.preventDefault();
-                const [x, y] = sigPoint(canvas, ev);
-                const ctx = canvas.getContext('2d');
-                ctx.beginPath();
-                ctx.moveTo(sigPad.last[0], sigPad.last[1]);
-                ctx.lineTo(x, y);
-                ctx.stroke();
-                sigPad.last = [x, y];
-                sigPad.points++;
-                if (sigPad.points > 3) {
-                    sigPad.hasInk = true;
-                    document.getElementById('signatureHint').classList.add('hidden');
+                if (!sigPad) return;
+                notePen(ev);
+                if (sigPad.activeId !== ev.pointerId) return;
+                if (ev.pointerType === 'pen' && ev.buttons === 0 && !(ev.pressure > 0)) {   // 筆已離開螢幕（懸停）
+                    sigFinish();
+                    return;
                 }
+                ev.preventDefault();
+                const rect = canvas.getBoundingClientRect();
+                const list = typeof ev.getCoalescedEvents === 'function' ? ev.getCoalescedEvents() : null;
+                (list && list.length ? list : [ev]).forEach(e2 => sigExtend(sigPointFrom(canvas, rect, e2)));
             });
-            const end = () => { if (sigPad) sigPad.drawing = false; };
+            const end = ev => { if (sigPad && sigPad.activeId === ev.pointerId) sigFinish(); };
             canvas.addEventListener('pointerup', end);
             canvas.addEventListener('pointercancel', end);
-            canvas.addEventListener('pointerleave', end);
+            canvas.addEventListener('lostpointercapture', end);
+            window.addEventListener('resize', () => {
+                if (!sigPad || sigPad.activeId !== null) return;
+                if (document.getElementById('signaturePadModal').classList.contains('hidden')) return;
+                const w = canvas.getBoundingClientRect().width;
+                if (Math.abs(w - (sigPad.cssW || 0)) > 2) setupSignatureCanvas(true);
+            });
         }
 
-        /** 縮成最寬 600 像素的透明底 PNG；太大就再縮（雲端一格放得下）。 */
+        /** 只留簽名的範圍（列印時字比較大），縮成透明底 PNG；太大就再縮（雲端一格放得下）。 */
         function exportSignatureImage(canvas) {
-            let scale = Math.min(1, 600 / canvas.width);
-            for (let i = 0; i < 4; i++) {
+            const ratio = (sigPad && sigPad.ratio) || 1;
+            const b = sigPad && sigPad.bbox;
+            let sx = 0;
+            let sy = 0;
+            let sw = canvas.width;
+            let sh = canvas.height;
+            if (b) {
+                const pad = 10 * ratio;
+                sx = Math.max(0, Math.floor(b.x0 - pad));
+                sy = Math.max(0, Math.floor(b.y0 - pad));
+                sw = Math.min(canvas.width, Math.ceil(b.x1 + pad)) - sx;
+                sh = Math.min(canvas.height, Math.ceil(b.y1 + pad)) - sy;
+                if (sw < 24 || sh < 24) {
+                    sx = 0; sy = 0; sw = canvas.width; sh = canvas.height;
+                }
+            }
+            let scale = Math.min(1, 600 / sw, 240 / sh);
+            for (let i = 0; i < 5; i++) {
                 const out = document.createElement('canvas');
-                out.width = Math.max(1, Math.round(canvas.width * scale));
-                out.height = Math.max(1, Math.round(canvas.height * scale));
-                out.getContext('2d').drawImage(canvas, 0, 0, out.width, out.height);
+                out.width = Math.max(1, Math.round(sw * scale));
+                out.height = Math.max(1, Math.round(sh * scale));
+                const ctx = out.getContext('2d');
+                ctx.imageSmoothingQuality = 'high';
+                ctx.drawImage(canvas, sx, sy, sw, sh, 0, 0, out.width, out.height);
                 const url = out.toDataURL('image/png');
                 if (url.length <= 44000) return url;
-                scale *= 0.7;
+                scale *= 0.75;
             }
             return '';
         }
@@ -7288,10 +7738,17 @@
             runForm.signatures[role] = sig;
             runForm.sigChanges[role] = sig;
             const d = runForm.data;
+            const crewRow = CREW_SIG_ROLES.includes(role) ? crewRowForRole(role) : null;
+            if (crewRow && !crewRow.name) {
+                crewRow.name = name;
+                const input = document.querySelector(`#runFormBody [data-row="crew"][data-i="${d.crew.indexOf(crewRow)}"][data-f="name"]`);
+                if (input) input.value = name;
+            }
+            if (role === 'MEDDIR' && !d.medDirector) d.medDirector = name;
             if (role === 'RECEIVER' && !d.receiverName) d.receiverName = name;
             if (role === 'REFUSAL' && !d.refusalSignerName) d.refusalSignerName = name;
             if (role === 'CONFIRM' && !d.confirmSignerName) d.confirmSignerName = name;
-            ['receiverName', 'refusalSignerName', 'confirmSignerName'].forEach(k => {
+            ['medDirector', 'receiverName', 'refusalSignerName', 'confirmSignerName'].forEach(k => {
                 const input = document.querySelector(`#runFormBody [data-rf="${k}"]`);
                 if (input && !input.value) input.value = d[k] || '';
             });
@@ -7302,23 +7759,144 @@
         }
 
         // ---------- 列印／存 PDF ----------
+        // 先開「列印預覽」，按預覽上的「列印」才叫出系統列印（保留點擊手勢，Safari 才會開列印畫面）。
+        // iPhone／iPad 從主畫面開的 App 不支援列印（Apple 的限制）：改產生 10 分鐘有效的連結，用 Safari 開網頁版列印。
+        const IS_IOS_STANDALONE = IS_IOS && ((window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true);
+        let runPrintCtx = null;
+
         function printCurrentRunReport() {
             if (!runForm) return;
-            printRunReport(runForm.data, runForm.signatures, runForm.id);
+            openRunPrintPreview(runForm.data, runForm.signatures, runForm.id);
         }
 
         async function printRunFromList(id) {
             const full = await loadRunFull(id);
             if (!full) return;
-            printRunReport(full.data, full.signatures, id);
+            openRunPrintPreview(full.data, full.signatures, id);
         }
 
-        function printRunReport(data, signatures, id) {
+        function openRunPrintPreview(data, signatures, id, meta) {
+            meta = meta || {};
+            const html = buildRunPrintHtml(data, signatures || {}, meta);
+            document.getElementById('runPrintArea').innerHTML = html;
+            document.getElementById('runPrintPaper').innerHTML = html;
+            runPrintCtx = { id, eventId: meta.eventId || activeEventId, viaLink: !!meta.viaLink, logged: false, link: '', linkExp: 0 };
+            const d = data || {};
+            document.getElementById('runPrintPreviewSub').textContent = [d.caseNo, runPatientLabel(d)].filter(Boolean).join('｜');
+            document.getElementById('runPrintPreview').classList.remove('hidden');
+            document.getElementById('runPrintScroller').scrollTop = 0;
+            fitRunPrintPaper();
+            setupRunPrintButtons();
+        }
+
+        function fitRunPrintPaper() {
+            const paper = document.getElementById('runPrintPaper');
+            const scroller = document.getElementById('runPrintScroller');
+            if (!paper || !scroller) return;
+            paper.style.zoom = '';
+            const avail = scroller.clientWidth - 24;
+            const w = paper.offsetWidth;
+            const z = w > 0 && avail > 0 ? Math.min(1, avail / w) : 1;
+            paper.style.zoom = z < 0.99 ? String(Math.max(z, 0.3)) : '';
+        }
+
+        function setRunPrintNote(html) {
+            const note = document.getElementById('runPrintPreviewNote');
+            note.innerHTML = html || '';
+            note.classList.toggle('hidden', !html);
+        }
+
+        function setupRunPrintButtons() {
+            const go = document.getElementById('runPrintGoBtn');
+            const link = document.getElementById('runPrintSafariLink');
+            link.classList.add('hidden');
+            link.setAttribute('href', '#');
+            go.disabled = false;
+            go.classList.remove('hidden');
+            setRunPrintNote('');
+            const primary = 'touch-target px-3 py-2 bg-red-600 hover:bg-red-700 rounded-xl text-sm font-black';
+            if (runPrintCtx && runPrintCtx.viaLink) {
+                go.className = primary;
+                go.innerHTML = '<i class="fa-solid fa-print mr-1"></i>列印／存成 PDF';
+                setRunPrintNote('這是從 App 開啟的列印頁（10 分鐘內有效）。按「列印／存成 PDF」選印表機；要存成 PDF：在列印畫面用兩指把預覽放大，再按分享存到「檔案」。');
+                return;
+            }
+            if (APP_MODE && IS_IOS_STANDALONE) {
+                go.className = 'touch-target px-3 py-2 bg-white/10 hover:bg-white/20 rounded-xl text-xs font-black';
+                go.innerHTML = '試試直接列印';
+                setRunPrintNote('iPhone／iPad 從主畫面開啟的 App 不能直接叫出列印（Apple 的限制）。請按「用 Safari 開啟列印」：會在 Safari 打開這份紀錄的列印頁，10 分鐘內有效、不用再登入。');
+                prepareRunPrintLink();
+                return;
+            }
+            go.className = primary;
+            go.innerHTML = '<i class="fa-solid fa-print mr-1"></i>列印／存成 PDF';
+        }
+
+        /** 主畫面 App：先把還沒上傳的修改上傳，再向雲端要一個列印連結。 */
+        async function prepareRunPrintLink() {
+            const ctx = runPrintCtx;
+            if (!ctx || !ctx.id || !staffSession) return;
+            const note = html => { if (runPrintCtx === ctx) setRunPrintNote(html); };
+            const base = 'iPhone／iPad 從主畫面開啟的 App 不能直接叫出列印（Apple 的限制）。';
+            if (!navigator.onLine || authBlocked) {
+                note(base + '用 Safari 列印需要網路：連上網路後再按一次「列印」。');
+                return;
+            }
+            const isPending = () => myRunPending(ctx.eventId).some(e => e.id === ctx.id);
+            if (isPending() || syncRunning) {
+                note(base + '正在上傳這份紀錄的最新內容…');
+                try { await requestSync({}); } catch (e) {}
+                const until = Date.now() + 15000;
+                while (syncRunning && Date.now() < until) await new Promise(r => setTimeout(r, 200));
+                if (runPrintCtx !== ctx) return;
+            }
+            let res;
+            try {
+                res = await api('apiCreatePrintLink', staffSession.token, ctx.eventId, ctx.id);
+            } catch (err) {
+                res = { ok: false, error: (err && err.message) || '' };
+            }
+            if (runPrintCtx !== ctx) return;
+            if (!res || !res.ok) {
+                const msg = /不支援的功能/.test((res && res.error) || '')
+                    ? '雲端程式還沒更新到最新版，暫時無法用 Safari 列印（請管理員更新 Apps Script）。'
+                    : (res && res.code === 'NOT_FOUND' ? '這份紀錄還沒上傳到雲端，連上網路、上傳完成後再按一次「列印」。' : `無法產生列印連結：${escapeHtml((res && res.error) || '請稍後再試')}`);
+                note(base + msg);
+                return;
+            }
+            ctx.link = EMS_API_URL + '?print=' + encodeURIComponent(res.printToken);
+            ctx.linkExp = Date.now() + (Number(res.expiresInSec) || 600) * 1000 - 20000;
+            const link = document.getElementById('runPrintSafariLink');
+            link.setAttribute('href', ctx.link);
+            link.classList.remove('hidden');
+            note(base + (isPending()
+                ? '請按「用 Safari 開啟列印」。注意：這份紀錄還有修改沒上傳成功，Safari 列印頁會是雲端上的版本。'
+                : '請按「用 Safari 開啟列印」：會在 Safari 打開這份紀錄的列印頁，10 分鐘內有效、不用再登入。'));
+        }
+
+        function onRunPrintLinkClick(ev) {
+            const ctx = runPrintCtx;
+            if (!ctx || !ctx.link) {
+                ev.preventDefault();
+                return;
+            }
+            if (Date.now() > ctx.linkExp) {
+                ev.preventDefault();
+                document.getElementById('runPrintSafariLink').classList.add('hidden');
+                ctx.link = '';
+                setRunPrintNote('列印連結已過期，正在重新產生…');
+                prepareRunPrintLink();
+            }
+        }
+
+        function doRunPrint() {
+            const ctx = runPrintCtx;
+            if (!ctx) return;
             const area = document.getElementById('runPrintArea');
-            area.innerHTML = buildRunPrintHtml(data, signatures || {});
             document.body.classList.add('print-run');
-            if (navigator.onLine && staffSession && activeEventId) {
-                runGasServer('apiLogRunAction', staffSession.token, activeEventId, id, 'PRINT').catch(() => {});
+            if (!ctx.logged && !ctx.viaLink && navigator.onLine && staffSession && ctx.eventId && ctx.id) {
+                ctx.logged = true;
+                runGasServer('apiLogRunAction', staffSession.token, ctx.eventId, ctx.id, 'PRINT').catch(() => {});
             }
             // 簽名圖還沒解碼完成就列印會是空白：已就緒就直接列印（保留點擊手勢），否則等一下
             const imgs = Array.from(area.querySelectorAll('img'));
@@ -7332,16 +7910,66 @@
             ]).then(() => window.print());
         }
 
-        function buildRunPrintHtml(d, sigs) {
+        function closeRunPrintPreview() {
+            document.getElementById('runPrintPreview').classList.add('hidden');
+            document.getElementById('runPrintPaper').innerHTML = '';
+            document.getElementById('runPrintArea').innerHTML = '';
+            document.body.classList.remove('print-run');
+            setRunPrintNote('');
+            runPrintCtx = null;
+        }
+
+        /** 網頁版：網址帶 ?print=連結碼（從 App 按「用 Safari 開啟列印」）→ 不用登入，直接顯示那一份的列印預覽。 */
+        function checkPrintLinkOnLoad() {
+            if (APP_MODE) return;
+            try {
+                if (typeof google === 'undefined' || !google.script || !google.script.url || typeof google.script.url.getLocation !== 'function') return;
+                google.script.url.getLocation(loc => {
+                    const t = loc && loc.parameter ? String(loc.parameter.print || '') : '';
+                    if (/^[a-f0-9]{64}$/.test(t)) openPrintLinkPage(t);
+                });
+            } catch (e) {
+                console.warn(e);
+            }
+        }
+
+        async function openPrintLinkPage(printToken) {
+            runPrintCtx = { id: '', viaLink: true, loading: true };
+            const paper = document.getElementById('runPrintPaper');
+            paper.innerHTML = '<div style="padding:48px 0;text-align:center;font-weight:800;color:#475569">正在載入救護紀錄…</div>';
+            document.getElementById('runPrintPreviewSub').textContent = '';
+            document.getElementById('runPrintGoBtn').classList.add('hidden');
+            document.getElementById('runPrintSafariLink').classList.add('hidden');
+            setRunPrintNote('');
+            document.getElementById('runPrintPreview').classList.remove('hidden');
+            fitRunPrintPaper();
+            let res;
+            try {
+                res = await runGasServer('apiGetPrintReport', printToken);
+            } catch (err) {
+                res = { ok: false, error: (err && err.message) || '連不上雲端' };
+            }
+            if (!res || !res.ok) {
+                paper.innerHTML = `<div style="padding:48px 12px;text-align:center;font-weight:800;color:#b91c1c;line-height:1.7">${escapeHtml((res && res.error) || '無法載入這份紀錄')}<br><span style="color:#475569">請回到 App，再按一次「列印」。</span></div>`;
+                return;
+            }
+            openRunPrintPreview(res.data || {}, res.signatures || {}, res.reportId, { eventId: res.eventId, eventLabel: res.eventLabel, printedBy: res.printedBy, viaLink: true });
+        }
+
+        function buildRunPrintHtml(d, sigs, meta) {
+            meta = meta || {};
+            d = normalizeRunData(deepCopy(d || {}));
             const e = v => escapeHtml(v === undefined || v === null ? '' : String(v));
             const list = v => (Array.isArray(v) ? v.filter(Boolean).join('、') : (v || ''));
-            const evt = eventsList.find(x => x.id === activeEventId);
+            const evt = eventsList.find(x => x.id === (meta.eventId || activeEventId));
+            const eventLabel = meta.eventLabel !== undefined ? meta.eventLabel : (evt ? `${evt.dateLabel} ${evt.title}` : '');
+            const printedBy = meta.printedBy !== undefined ? meta.printedBy : (staffSession ? staffSession.name : '');
             const yes = v => (v === true ? '是' : '');
             const ohca = d.ohca || {};
             const stroke = d.stroke || {};
             const vitalRows = (d.vitals || []).map(v => `<tr>
-                <td>${e(v.label)}</td><td>${e(v.time)}</td><td>${e(v.avpu)}</td>
-                <td>${v.gcsE || v.gcsV || v.gcsM ? `E${e(v.gcsE || '-')} V${e(v.gcsV || '-')} M${e(v.gcsM || '-')}` : ''}</td>
+                <td>${e(v.label)}</td><td>${e(v.time)}</td><td>${e(avpuLabel(v.avpu))}</td>
+                <td>${e(gcsText(v))}</td>
                 <td>${e(v.resp)}</td><td>${e(v.pulse)}</td>
                 <td>${v.sbp || v.dbp ? `${e(v.sbp)}/${e(v.dbp)}` : ''}${v.pulseSite ? ` 摸得到${e(v.pulseSite)}` : ''}</td>
                 <td>${e(v.spo2)}</td><td>${e(v.temp)}</td><td>${e(v.glucose)}</td></tr>`).join('');
@@ -7351,7 +7979,16 @@
                 const s = sigs[role];
                 return s ? `<img class="sig" src="${e(s.image)}" alt=""><div class="small">${e(s.signerName)}　${e(s.signedAt)}</div>` : '<div class="sigempty"></div>';
             };
-            const crew = (d.crew || []).filter(c => c && (c.name || c.level)).map(c => `${e(c.name)}${c.level ? `（${e(c.level)}）` : ''}`).join('、');
+            const box = on => (on ? '■' : '□');
+            const refusalItems = Array.isArray(d.refusalItems) ? d.refusalItems : [];
+            const refusalOther = refusalItems.filter(x => !RUN_OPTS.refusalItems.includes(x));
+            // 同車救護人員：每列兩位，各自的姓名、級別與簽名
+            const crewList = (d.crew || []).filter(c => c && (c.name || c.level || (c.sig && sigs[c.sig])));
+            const crewCell = c => c
+                ? `<td style="width:22%">${e(c.name)}${c.level ? `（${e(c.level)}）` : ''}</td><td style="width:28%">${sigCell(c.sig)}</td>`
+                : '<td style="width:22%"></td><td style="width:28%"></td>';
+            let crewRowsHtml = '';
+            for (let i = 0; i < Math.max(crewList.length, 1); i += 2) crewRowsHtml += `<tr>${crewCell(crewList[i])}${crewCell(crewList[i + 1])}</tr>`;
             const complaint = [d.complaintWhere && `哪裡：${d.complaintWhere}`, d.complaintHow && `怎樣：${d.complaintHow}`,
                 d.complaintDuration && `多久：${d.complaintDuration}`, d.complaintOther && `其他：${d.complaintOther}`].filter(Boolean).join('　');
             const tx = [
@@ -7366,21 +8003,21 @@
             return `
             <div class="rp">
             <style>
-                #runPrintArea .rp { font-family: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif; color: #000; font-size: 9pt; line-height: 1.3; }
-                #runPrintArea h1 { font-size: 14pt; text-align: center; margin: 0 0 2px; letter-spacing: 4px; }
-                #runPrintArea .meta { display: flex; justify-content: space-between; font-size: 8.5pt; margin-bottom: 3px; }
-                #runPrintArea table { width: 100%; border-collapse: collapse; margin-bottom: 3px; page-break-inside: avoid; }
-                #runPrintArea th, #runPrintArea td { border: 1px solid #000; padding: 1.5px 4px; vertical-align: top; text-align: left; }
-                #runPrintArea th { background: #e5e5e5; font-weight: 700; white-space: nowrap; }
-                #runPrintArea .sec { background: #222; color: #fff; font-weight: 700; padding: 1px 6px; margin-top: 4px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-                #runPrintArea .small { font-size: 8pt; }
-                #runPrintArea img.sig { height: 40px; max-width: 100%; display: block; }
-                #runPrintArea .sigempty { height: 40px; }
-                #runPrintArea .pre { white-space: pre-wrap; }
-                #runPrintArea .foot { margin-top: 4px; font-size: 8pt; color: #333; display: flex; justify-content: space-between; }
+                .rp { font-family: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif; color: #000; font-size: 9pt; line-height: 1.3; }
+                .rp h1 { font-size: 14pt; text-align: center; margin: 0 0 2px; letter-spacing: 4px; }
+                .rp .meta { display: flex; justify-content: space-between; font-size: 8.5pt; margin-bottom: 3px; }
+                .rp table { width: 100%; border-collapse: collapse; margin-bottom: 3px; page-break-inside: avoid; }
+                .rp th, .rp td { border: 1px solid #000; padding: 1.5px 4px; vertical-align: top; text-align: left; }
+                .rp th { background: #e5e5e5; font-weight: 700; white-space: nowrap; }
+                .rp .sec { background: #222; color: #fff; font-weight: 700; padding: 1px 6px; margin-top: 4px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+                .rp .small { font-size: 8pt; }
+                .rp img.sig { height: 40px; max-width: 100%; display: block; }
+                .rp .sigempty { height: 40px; }
+                .rp .pre { white-space: pre-wrap; }
+                .rp .foot { margin-top: 4px; font-size: 8pt; color: #333; display: flex; justify-content: space-between; }
             </style>
             <h1>救護紀錄表</h1>
-            <div class="meta"><span>${e(evt ? `${evt.dateLabel} ${evt.title}` : '')}</span><span>編號：${e(d.caseNo)}</span><span>日期：${e(d.date)}</span><span>狀態：${d.status === 'COMPLETED' ? '已完成' : '草稿'}</span></div>
+            <div class="meta"><span>${e(eventLabel)}</span><span>編號：${e(d.caseNo)}</span><span>日期：${e(d.date)}</span><span>狀態：${d.status === 'COMPLETED' ? '已完成' : '草稿'}</span></div>
             <div class="sec">一、派遣資料</div>
             <table>
                 <tr><th>出勤單位</th><td>${e(d.unit)}</td><th>受案</th><td>${e(d.receivedBy)}</td><th>協同處理</th><td>${e(d.partners)}</td></tr>
@@ -7410,7 +8047,8 @@
             <div class="sec">六、處置項目</div>
             <table>${tx.map(([k, v]) => `<tr><th style="width:18%">${e(k)}</th><td>${e(v)}</td></tr>`).join('')}
                 <tr><th>補述</th><td class="pre">${e(d.notes)}</td></tr>
-                ${d.alsNotes || d.medDirector ? `<tr><th>給藥／高級處置</th><td class="pre">${e(d.alsNotes)}${d.medDirector ? `\n醫療指導醫師：${e(d.medDirector)}` : ''}</td></tr>` : ''}
+                ${d.alsNotes || d.medDirector || sigs.MEDDIR ? `<tr><th>給藥／高級處置</th><td class="pre">${e(d.alsNotes)}</td></tr>
+                <tr><th>線上醫療指導醫師</th><td>${e(d.medDirector)}<div style="max-width:55%;margin-top:2px">${sigCell('MEDDIR')}</div></td></tr>` : ''}
             </table>
             <div class="sec">七、送醫或未送醫</div>
             <table>
@@ -7418,15 +8056,16 @@
                     ? `<tr><th>送往醫院</th><td>${e(d.hospital)}</td><th>送醫原則</th><td>${e(d.hospitalReason)}</td><th>後送方式</th><td>${e(d.transportBy)}${d.transportDetail ? `：${e(d.transportDetail)}` : ''}</td></tr>`
                     : `<tr><th>結果</th><td>${e(d.outcome || '未填')}</td><th>未送醫原因</th><td colspan="3">${e(d.noTransportReason)}${d.noTransportNote ? `：${e(d.noTransportNote)}` : ''}</td></tr>`}
             </table>
-            <div class="sec">八、簽名</div>
+            <div class="sec">八、到院前檢傷與簽名</div>
+            <table><tr><th style="width:18%">到院前檢傷</th><td>${e(RUN_URGENCY_LABEL[d.urgency] || '')}</td></tr></table>
+            <table><tr><th colspan="4">救護人員（姓名／級別／簽名）</th></tr>${crewRowsHtml}</table>
             <table>
-                <tr><th>救護人員</th><td>${crew}</td><th>到院前檢傷</th><td>${e(RUN_URGENCY_LABEL[d.urgency] || '')}</td><td style="width:28%">${sigCell('CREW')}</td></tr>
-                ${d.outcome === '送醫' ? `<tr><th>醫院接收人員</th><td>${e(d.receiverName)}${d.receiverLevel ? `（${e(d.receiverLevel)}）` : ''}</td><th>接收時間</th><td>${e(d.receiverTime)}</td><td>${sigCell('RECEIVER')}</td></tr>` : ''}
-                ${d.outcome === '未送醫' && d.noTransportReason === '拒送' ? `<tr><th>拒絕送醫</th><td>${e(list(d.refusalItems))}</td><th>簽名者</th><td>${e(d.refusalSigner)} ${e(d.refusalSignerName)}${d.refusalRelation ? `（${e(d.refusalRelation)}）` : ''} ${e(d.refusalPhone)}</td><td>${sigCell('REFUSAL')}</td></tr>` : ''}
+                ${d.outcome === '送醫' || sigs.RECEIVER ? `<tr><th>醫護人員簽名</th><td colspan="3">檢傷分級：${RUN_OPTS.erTriage.map(([v, l]) => `${box(String(d.erTriage || '') === v)}${l}`).join(' ')}<br>${e(d.receiverName)}${d.receiverLevel ? `（${e(d.receiverLevel)}）` : ''}${d.receiverTime ? `　交接時間：${e(d.receiverTime)}` : ''}</td><td style="width:28%">${sigCell('RECEIVER')}</td></tr>` : ''}
+                ${d.outcome === '未送醫' && d.noTransportReason === '拒送' ? `<tr><th>拒絕送醫簽名</th><td colspan="3">${box(d.refusalDeclared === true)}拒絕醫療聲明：${REFUSAL_STATEMENT}${box(refusalItems.includes('拒絕任何救護'))}拒絕任何救護${box(refusalItems.includes('拒絕送醫'))}拒絕送醫${refusalOther.length ? `（另：${e(refusalOther.join('、'))}）` : ''}<br>簽名者：${e(d.refusalSigner)} ${e(d.refusalSignerName)}${d.refusalRelation ? `（${e(d.refusalRelation)}）` : ''} ${e(d.refusalPhone)}</td><td style="width:28%">${sigCell('REFUSAL')}</td></tr>` : ''}
                 ${sigs.CONFIRM || d.confirmSignerName ? `<tr><th>傷病患或家屬</th><td colspan="3">${e(d.confirmSigner)} ${e(d.confirmSignerName)}${d.confirmRelation ? `（${e(d.confirmRelation)}）` : ''} ${e(d.confirmPhone)}</td><td>${sigCell('CONFIRM')}</td></tr>` : ''}
             </table>
             ${d.mciRecordId ? '<div class="small">※ 本案已轉入大量傷患管制系統。</div>' : ''}
-            <div class="foot"><span>列印：${e(staffSession ? staffSession.name : '')}　${e(todayStr())} ${e(nowHHmm())}</span><span>依消防機關救護紀錄表欄位製作</span></div>
+            <div class="foot"><span>列印：${e(printedBy)}　${e(todayStr())} ${e(nowHHmm())}</span><span>依消防機關救護紀錄表欄位製作</span></div>
             </div>`;
         }
 
@@ -7578,7 +8217,7 @@
                     '選手編號', '姓名', '性別', '年齡', '學校/單位', '緊急聯絡人', '關係', '聯絡電話',
                     '類別', '主要原因', '主訴', '過去病史', '過敏史',
                     '初評時間', '意識', 'GCS', '呼吸', '脈搏', '血壓', 'SpO2', '體溫', '血糖', '量測次數',
-                    '傷口', '處置', '補述', '到院前檢傷', '結果', '送往醫院', '送醫原則', '後送方式', '未送醫原因',
+                    '傷口', '處置', '補述', '到院前檢傷', '到院檢傷分級', '結果', '送往醫院', '送醫原則', '後送方式', '未送醫原因',
                     '救護人員', '已簽名', '狀態', '轉入大量傷患', '最後修改'];
                 const rows = (res.reports || []).map(({ report: r, data: d }) => {
                     const v = (d.vitals || [])[0] || {};
@@ -7589,13 +8228,13 @@
                         d.locationGps && d.locationGps.lat ? `${d.locationGps.lat},${d.locationGps.lng}` : '',
                         d.bibNumber, d.patientName, d.sex, d.age ? `${d.age}${d.ageUnit || ''}` : '', d.schoolTeam, d.contactPerson, d.contactRelation, d.contactPhone,
                         d.category, d.mainCause, [d.complaintWhere, d.complaintHow, d.complaintDuration].filter(Boolean).join(' '), listOf(d.history), d.allergy,
-                        v.time, v.avpu, v.gcsE || v.gcsV || v.gcsM ? `E${v.gcsE || '-'}V${v.gcsV || '-'}M${v.gcsM || '-'}` : '', v.resp, v.pulse,
+                        v.time, avpuLabel(v.avpu), gcsText(v), v.resp, v.pulse,
                         v.sbp || v.dbp ? `${v.sbp || ''}/${v.dbp || ''}` : '', v.spo2, v.temp, v.glucose, (d.vitals || []).length,
                         (d.wounds || []).map(w => [w.site, w.type, w.size].filter(Boolean).join(' ')).join('、'), tx, d.notes,
-                        RUN_URGENCY_LABEL[d.urgency] || '', d.outcome, d.hospital, d.hospitalReason, [d.transportBy, d.transportDetail].filter(Boolean).join(' '),
+                        RUN_URGENCY_LABEL[d.urgency] || '', ER_TRIAGE_LABEL[d.erTriage] || '', d.outcome, d.hospital, d.hospitalReason, [d.transportBy, d.transportDetail].filter(Boolean).join(' '),
                         [d.noTransportReason, d.noTransportNote].filter(Boolean).join(' '),
                         (d.crew || []).map(c => [c.name, c.level].filter(Boolean).join(' ')).join('、'),
-                        SIG_ROLES.filter(k => r.sigs && r.sigs[k]).map(k => SIG_ROLE_LABELS[k]).join('、'),
+                        sigSummaryText(r.sigs),
                         r.status === 'COMPLETED' ? '完成' : '草稿', d.mciRecordId ? '是' : '', r.updatedBy
                     ].map(sanitizeCsvCell).join(',');
                 });
@@ -7651,6 +8290,10 @@
             });
             bindSignatureCanvas();
             window.addEventListener('afterprint', () => document.body.classList.remove('print-run'));
+            document.getElementById('runPrintSafariLink').addEventListener('click', onRunPrintLinkClick);
+            window.addEventListener('resize', () => {
+                if (!document.getElementById('runPrintPreview').classList.contains('hidden')) fitRunPrintPaper();
+            });
         }
 
         // ==========================================
@@ -7711,6 +8354,21 @@
             }, type === 'error' || type === 'warning' ? 6000 : 3500);
         }
     </script>
+    <!-- 列印預覽（App 與網頁版共用；iPhone／iPad 主畫面 App 改用 Safari 列印連結） -->
+    <div id="runPrintPreview" class="fixed inset-0 z-[62] hidden bg-slate-600 flex flex-col">
+        <div class="shrink-0 bg-slate-900 text-white shadow-lg">
+            <div class="max-w-5xl mx-auto px-3 py-2 flex flex-wrap items-center gap-2">
+                <h3 class="font-black text-sm flex items-center gap-1.5 mr-auto min-w-0"><i class="fa-solid fa-print text-red-400"></i>列印預覽<span id="runPrintPreviewSub" class="text-[11px] text-slate-400 font-bold truncate"></span></h3>
+                <a id="runPrintSafariLink" href="#" target="_blank" rel="noopener" class="hidden touch-target inline-flex items-center justify-center px-3 py-2 bg-red-600 hover:bg-red-700 rounded-xl text-sm font-black"><i class="fa-solid fa-compass mr-1"></i>用 Safari 開啟列印</a>
+                <button type="button" id="runPrintGoBtn" onclick="doRunPrint()" class="touch-target px-3 py-2 bg-red-600 hover:bg-red-700 rounded-xl text-sm font-black"><i class="fa-solid fa-print mr-1"></i>列印／存成 PDF</button>
+                <button type="button" onclick="closeRunPrintPreview()" class="touch-target px-3 py-2 bg-white/10 hover:bg-white/20 rounded-xl text-sm font-black">關閉</button>
+            </div>
+        </div>
+        <div id="runPrintPreviewNote" class="hidden shrink-0 bg-amber-50 border-b border-amber-200 text-amber-950 text-xs font-bold px-3 py-2 leading-relaxed"></div>
+        <div id="runPrintScroller" class="flex-1 overflow-auto p-3 sm:p-5">
+            <div id="runPrintPaper" class="mx-auto bg-white shadow-2xl" style="width:210mm;min-height:297mm;padding:10mm;box-sizing:border-box"></div>
+        </div>
+    </div>
     <div id="runPrintArea"></div>
 </body>
 </html>
