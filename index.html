@@ -27,6 +27,8 @@
         ::-webkit-scrollbar-thumb { background: #94a3b8; border-radius: 9999px; }
         .triage-btn-active { transform: translateY(-2px); box-shadow: 0 10px 18px -4px rgba(0, 0, 0, 0.25); }
         .touch-target { min-height: 44px; }
+        /* 建議的處置按鈕：虛線框 */
+        .tx-suggest { outline: 2px dashed #f59e0b; outline-offset: 2px; }
         /* 救護紀錄表：只在列印時顯示列印版面 */
         #runPrintArea { display: none; }
         #signatureCanvas { touch-action: none; }
@@ -713,9 +715,11 @@
                         <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs space-y-3">
                             <div class="flex flex-wrap items-center justify-between gap-1.5">
                                 <label for="hospitalInput" class="text-xs sm:text-sm font-black text-slate-800">
-                                    後送醫院 <span class="text-xs font-bold text-blue-600">(由近→遠排序)</span>
+                                    後送醫院 <span class="text-xs font-bold text-blue-600">(<span data-hosp-county-name>臺南市</span>，由近→遠)</span>
                                 </label>
                                 <div class="flex items-center gap-1">
+                                    <select id="hospitalCountySelect" data-hosp-county aria-label="醫院縣市"
+                                        class="px-2 py-1 bg-white border border-slate-300 rounded-lg text-[11px] font-black text-slate-800 focus:outline-none"></select>
                                     <select id="presetAreaSelect" onchange="setPresetAreaLocation(this.value)"
                                         class="px-2 py-1 bg-slate-100 border border-slate-300 rounded-lg text-[11px] font-bold text-slate-700 focus:outline-none">
                                         <option value="">基準點：預設/GPS</option>
@@ -754,8 +758,11 @@
 
                             <div class="flex items-center gap-2 pt-1 border-t border-slate-100">
                                 <span id="selectedHospitalTierBadge" class="hidden shrink-0 px-2.5 py-2 rounded-xl text-xs font-black"></span>
-                                <input type="text" id="hospitalInput" oninput="syncHospitalTierByInput(this.value)" placeholder="點選上方醫院或輸入其他醫院..."
-                                    class="touch-target w-full px-3 py-2 bg-slate-50 border border-slate-300 focus:bg-white focus:border-blue-600 focus:outline-none rounded-xl font-bold text-sm text-slate-900">
+                                <div class="relative w-full">
+                                    <input type="text" id="hospitalInput" data-hosp-search="mci" autocomplete="off" oninput="syncHospitalTierByInput(this.value)" placeholder="點上方醫院，或打關鍵字搜尋全國醫院"
+                                        class="touch-target w-full px-3 py-2 bg-slate-50 border border-slate-300 focus:bg-white focus:border-blue-600 focus:outline-none rounded-xl font-bold text-sm text-slate-900">
+                                    <div data-hosp-suggest class="hidden absolute z-30 left-0 right-0 top-full mt-1 bg-white border border-slate-300 rounded-xl shadow-lg max-h-72 overflow-y-auto"></div>
+                                </div>
                             </div>
                         </div>
 
@@ -2462,27 +2469,509 @@
         }
 
         // ==========================================
-        // 醫院資料
-        // 急救責任分級依衛福部「急救責任醫院分區名單」（南區，115/2/12 更新）；
-        // 分級每 3～4 年重新評定，賽前請再核對一次。
+        // 醫院資料：全國急救責任醫院（205 家）
+        // 名單與分級依衛福部「急救責任醫院分區名單」（各區 115 年 2～6 月更新版）；分級每 3～4 年重新評定，賽前請再核對一次。
+        // 位置：臺南市沿用原本的座標；其他縣市的座標來自 OpenStreetMap（© OpenStreetMap 貢獻者，ODbL 授權）。
+        // name＝畫面上的簡稱（存檔用這個），fullName＝衛福部名單上的全名，alias＝搜尋用的常用叫法。
         // ==========================================
-        const TAINAN_HOSPITALS = [
-            { name: '成大醫院', fullName: '國立成功大學醫學院附設醫院', tier: 'RED', lat: 23.0018, lng: 120.2191 },
-            { name: '永康奇美', fullName: '奇美醫療財團法人奇美醫院', tier: 'RED', lat: 23.0206, lng: 120.2219 },
-            { name: '柳營奇美', fullName: '奇美醫療財團法人柳營奇美醫院', tier: 'YELLOW', lat: 23.2775, lng: 120.3235 },
-            { name: '安南醫院', fullName: '臺南市立安南醫院', tier: 'YELLOW', note: '中度級；急診、急性腦中風、急性冠心症、加護病房等具重度級能力（不含外傷）', lat: 23.0638, lng: 120.2152 },
-            { name: '部立臺南醫院', fullName: '衛生福利部臺南醫院', tier: 'YELLOW', lat: 22.9963, lng: 120.2094 },
-            { name: '台南新樓', fullName: '台南新樓醫院', tier: 'YELLOW', lat: 22.9904, lng: 120.2156 },
-            { name: '麻豆新樓', fullName: '麻豆新樓醫院', tier: 'YELLOW', lat: 23.1755, lng: 120.2415 },
-            { name: '郭綜合', fullName: '郭綜合醫院', tier: 'YELLOW', lat: 22.9961, lng: 120.1972 },
-            { name: '台南市立醫院', fullName: '台南市立醫院', tier: 'YELLOW', note: '中度級；急診、急性腦中風、急性冠心症、加護病房具重度級能力', lat: 22.9718, lng: 120.2268 },
-            { name: '佳里奇美', fullName: '佳里奇美醫院', tier: 'YELLOW', lat: 23.1782, lng: 120.1815 },
-            { name: '高榮臺南分院', fullName: '高雄榮民總醫院臺南分院', tier: 'GREEN', note: '一般級；急診、緊急外傷、加護病房具中度級能力', lat: 23.0056, lng: 120.2372 },
-            { name: '部南新化分院', fullName: '衛生福利部臺南醫院新化分院', tier: 'GREEN', note: '一般級；急診具中度級能力', lat: 23.0385, lng: 120.3228 },
-            { name: '部立新營醫院', fullName: '衛生福利部新營醫院', tier: 'GREEN', lat: 23.3075, lng: 120.3125 }
+        const HOSPITALS = [
+            { county: '基隆市', name: '基隆長庚', fullName: '長庚醫療財團法人基隆長庚紀念醫院', tier: 'RED', lat: 25.121, lng: 121.7221 },
+            { county: '基隆市', name: '部立基隆醫院', fullName: '衛生福利部基隆醫院', tier: 'YELLOW', note: '中度級（未評定高危險妊娠及新生兒）', alias: '衛福部 部立 署立', lat: 25.1306, lng: 121.7484 },
+            { county: '基隆市', name: '臺灣礦工醫院', fullName: '醫療財團法人臺灣區煤礦業基金會臺灣礦工醫院', tier: 'GREEN', lat: 25.108, lng: 121.7332 },
+            { county: '基隆市', name: '三總基隆分院', fullName: '三軍總醫院基隆分院附設民眾診療服務處', tier: 'GREEN', alias: '三總 軍醫', lat: 25.1446, lng: 121.7627 },
+            { county: '宜蘭縣', name: '陽明交大附醫', fullName: '國立陽明交通大學附設醫院', tier: 'RED', alias: '陽明 交大 陽交大', lat: 24.7492, lng: 121.7588 },
+            { county: '宜蘭縣', name: '羅東博愛', fullName: '醫療財團法人羅許基金會羅東博愛醫院', tier: 'RED', lat: 24.6718, lng: 121.771 },
+            { county: '宜蘭縣', name: '羅東聖母', fullName: '天主教靈醫會醫療財團法人羅東聖母醫院', tier: 'YELLOW', note: '中度級；具備急性腦中風、急性冠心症重度級能力', lat: 24.6714, lng: 121.7729 },
+            { county: '宜蘭縣', name: '宜蘭仁愛', fullName: '宜蘭仁愛醫療財團法人宜蘭仁愛醫院', tier: 'GREEN', lat: 24.7487, lng: 121.7542 },
+            { county: '宜蘭縣', name: '礁溪杏和', fullName: '天主教靈醫會醫療財團法人礁溪杏和醫院', tier: 'GREEN', lat: 24.8201, lng: 121.7688 },
+            { county: '宜蘭縣', name: '北榮蘇澳分院', fullName: '臺北榮民總醫院蘇澳分院', tier: 'GREEN', alias: '榮總 榮民', lat: 24.6139, lng: 121.8489 },
+            { county: '宜蘭縣', name: '北榮員山分院', fullName: '臺北榮民總醫院員山分院', tier: 'GREEN', alias: '榮總 榮民', lat: 24.7228, lng: 121.6877 },
+            { county: '臺北市', name: '台大醫院', fullName: '國立臺灣大學醫學院附設醫院（含兒童醫院）', tier: 'RED', alias: '臺大 台大 兒童醫院 兒醫 臺大總院', lat: 25.0406, lng: 121.5202 },
+            { county: '臺北市', name: '台北馬偕', fullName: '台灣基督長老教會馬偕醫療財團法人馬偕紀念醫院（含馬偕兒童醫院）', tier: 'RED', alias: '兒童醫院 兒醫', lat: 25.0586, lng: 121.5222 },
+            { county: '臺北市', name: '新光醫院', fullName: '新光醫療財團法人新光吳火獅紀念醫院', tier: 'RED', lat: 25.0959, lng: 121.5201 },
+            { county: '臺北市', name: '萬芳醫院', fullName: '臺北市立萬芳醫院（委託臺北醫學大學辦理）', tier: 'RED', alias: '北醫', lat: 25.0003, lng: 121.5582 },
+            { county: '臺北市', name: '台北國泰', fullName: '國泰醫療財團法人國泰綜合醫院', tier: 'RED', lat: 25.0368, lng: 121.5537 },
+            { county: '臺北市', name: '三軍總醫院', fullName: '三軍總醫院附設民眾診療服務處', tier: 'RED', alias: '三總 軍醫 內湖', lat: 25.0718, lng: 121.5925 },
+            { county: '臺北市', name: '台北榮總', fullName: '臺北榮民總醫院', tier: 'RED', alias: '榮總 榮民 北榮', lat: 25.121, lng: 121.5197 },
+            { county: '臺北市', name: '北市聯醫仁愛', fullName: '臺北市立聯合醫院仁愛院區', tier: 'RED', alias: '北市聯醫 聯醫', lat: 25.0372, lng: 121.5452 },
+            { county: '臺北市', name: '北醫附醫', fullName: '臺北醫學大學附設醫院', tier: 'RED', alias: '北醫', lat: 25.0255, lng: 121.5629 },
+            { county: '臺北市', name: '振興醫院', fullName: '振興醫療財團法人振興醫院', tier: 'RED', lat: 25.1165, lng: 121.5222 },
+            { county: '臺北市', name: '台北長庚', fullName: '長庚醫療財團法人台北長庚紀念醫院', tier: 'YELLOW', alias: '北長', lat: 25.0554, lng: 121.5496 },
+            { county: '臺北市', name: '臺安醫院', fullName: '基督復臨安息日會醫療財團法人臺安醫院', tier: 'YELLOW', lat: 25.0475, lng: 121.5473 },
+            { county: '臺北市', name: '北市聯醫陽明', fullName: '臺北市立聯合醫院陽明院區', tier: 'YELLOW', note: '中度級（未評定高危險妊娠及新生兒）', alias: '北市聯醫 聯醫', lat: 25.1052, lng: 121.532 },
+            { county: '臺北市', name: '三總松山分院', fullName: '三軍總醫院松山分院附設民眾診療服務處', tier: 'YELLOW', note: '中度級（未評定高危險妊娠及新生兒）', alias: '三總 軍醫', lat: 25.0544, lng: 121.5576 },
+            { county: '臺北市', name: '北市聯醫和平', fullName: '臺北市立聯合醫院和平婦幼院區', tier: 'YELLOW', note: '中度級（未評定高危險妊娠及新生兒）', alias: '北市聯醫 聯醫', lat: 25.029, lng: 121.5192 },
+            { county: '臺北市', name: '北市聯醫中興', fullName: '臺北市立聯合醫院中興院區', tier: 'YELLOW', alias: '北市聯醫 聯醫', lat: 25.0513, lng: 121.5092 },
+            { county: '臺北市', name: '北市聯醫忠孝', fullName: '臺北市立聯合醫院忠孝院區', tier: 'YELLOW', note: '中度級（未評定高危險妊娠及新生兒）', alias: '北市聯醫 聯醫', lat: 25.0466, lng: 121.5862 },
+            { county: '臺北市', name: '博仁醫院', fullName: '博仁綜合醫院', tier: 'GREEN', lat: 25.0499, lng: 121.5574 },
+            { county: '臺北市', name: '西園醫院', fullName: '西園醫療社團法人西園醫院', tier: 'GREEN', lat: 25.0278, lng: 121.4944 },
+            { county: '新北市', name: '亞東醫院', fullName: '醫療財團法人徐元智先生醫藥基金會亞東紀念醫院', tier: 'RED', alias: '板橋', lat: 24.9971, lng: 121.453 },
+            { county: '新北市', name: '淡水馬偕', fullName: '台灣基督長老教會馬偕醫療財團法人淡水馬偕紀念醫院', tier: 'RED', lat: 25.1394, lng: 121.4615 },
+            { county: '新北市', name: '雙和醫院', fullName: '衛生福利部雙和醫院（委託臺北醫學大學興建經營）', tier: 'RED', alias: '衛福部 部立 署立 北醫 中和', lat: 24.9926, lng: 121.4935 },
+            { county: '新北市', name: '輔大醫院', fullName: '輔仁大學學校財團法人輔仁大學附設醫院', tier: 'RED', alias: '輔大', lat: 25.0402, lng: 121.4313 },
+            { county: '新北市', name: '台北慈濟', fullName: '佛教慈濟醫療財團法人台北慈濟醫院', tier: 'RED', lat: 24.9859, lng: 121.5354 },
+            { county: '新北市', name: '土城醫院', fullName: '新北市立土城醫院（委託長庚醫療財團法人興建經營）', tier: 'RED', alias: '土城長庚', lat: 24.9759, lng: 121.4489 },
+            { county: '新北市', name: '新北聯醫三重', fullName: '新北市立聯合醫院三重院區', tier: 'YELLOW', note: '中度級（未評定高危險妊娠及新生兒）', alias: '新北聯醫 聯醫', lat: 25.0606, lng: 121.4909 },
+            { county: '新北市', name: '新店耕莘', fullName: '天主教耕莘醫療財團法人耕莘醫院', tier: 'RED', alias: '耕莘', lat: 24.9765, lng: 121.5354 },
+            { county: '新北市', name: '永和耕莘', fullName: '天主教耕莘醫療財團法人永和耕莘醫院', tier: 'YELLOW', lat: 25.0119, lng: 121.518 },
+            { county: '新北市', name: '部立臺北醫院', fullName: '衛生福利部臺北醫院', tier: 'RED', alias: '衛福部 部立 署立 新莊', lat: 25.043, lng: 121.4588 },
+            { county: '新北市', name: '汐止國泰', fullName: '國泰醫療財團法人汐止國泰綜合醫院', tier: 'YELLOW', lat: 25.0727, lng: 121.6607 },
+            { county: '新北市', name: '恩主公醫院', fullName: '行天宮醫療志業醫療財團法人恩主公醫院', tier: 'YELLOW', note: '中度級；具備急性腦中風重度級能力', lat: 24.9378, lng: 121.362 },
+            { county: '新北市', name: '新泰醫院', fullName: '新泰綜合醫院', tier: 'GREEN', lat: 25.0215, lng: 121.4343 },
+            { county: '新北市', name: '新北仁愛醫院', fullName: '仁愛醫院', tier: 'GREEN', lat: 24.9871, lng: 121.42 },
+            { county: '新北市', name: '台大金山分院', fullName: '國立臺灣大學醫學院附設醫院金山分院', tier: 'GREEN', alias: '臺大 台大', lat: 25.2197, lng: 121.6284 },
+            { county: '新北市', name: '瑞芳礦工醫院', fullName: '瑞芳礦工醫院', tier: 'GREEN', lat: 25.1086, lng: 121.8021 },
+            { county: '新北市', name: '樂生療養院', fullName: '衛生福利部樂生療養院', tier: 'GREEN', note: '一般級；具備急診中度級能力', alias: '衛福部 部立 署立', lat: 25.0221, lng: 121.4119 },
+            { county: '新北市', name: '耕莘安康院區', fullName: '天主教耕莘醫療財團法人耕莘醫院安康院區', tier: 'GREEN', lat: 24.9545, lng: 121.5051 },
+            { county: '新北市', name: '宏仁醫院', fullName: '宏仁醫院', tier: 'GREEN', lat: 25.0541, lng: 121.4838 },
+            { county: '金門縣', name: '部立金門醫院', fullName: '衛生福利部金門醫院', tier: 'YELLOW', alias: '衛福部 部立 署立', lat: 24.4408, lng: 118.4181 },
+            { county: '連江縣', name: '連江縣立醫院', fullName: '連江縣立醫院', tier: 'GREEN', lat: 26.1611, lng: 119.9491 },
+            { county: '桃園市', name: '林口長庚', fullName: '長庚醫療財團法人林口長庚紀念醫院', tier: 'RED', alias: '林長', lat: 25.0608, lng: 121.3671 },
+            { county: '桃園市', name: '部立桃園醫院', fullName: '衛生福利部桃園醫院', tier: 'RED', alias: '衛福部 部立 署立', lat: 24.9779, lng: 121.2681 },
+            { county: '桃園市', name: '國軍桃園總院', fullName: '國軍桃園總醫院附設民眾診療服務處', tier: 'YELLOW', note: '中度級；具備急診、急性腦中風、急性冠心症、加護病房重度級能力', alias: '國軍 軍醫 804', lat: 24.8775, lng: 121.2348 },
+            { county: '桃園市', name: '聖保祿醫院', fullName: '沙爾德聖保祿修女會醫療財團法人聖保祿醫院', tier: 'YELLOW', lat: 24.9823, lng: 121.3125 },
+            { county: '桃園市', name: '北榮桃園分院', fullName: '臺北榮民總醫院桃園分院', tier: 'YELLOW', note: '中度級（未評定高危險妊娠及新生兒）', alias: '榮總 榮民', lat: 25.0041, lng: 121.3254 },
+            { county: '桃園市', name: '聯新醫院', fullName: '聯新國際醫院', tier: 'YELLOW', note: '中度級*；具備急性腦中風重度級能力', lat: 24.9462, lng: 121.2051 },
+            { county: '桃園市', name: '天晟醫院', fullName: '天成醫療社團法人天晟醫院', tier: 'YELLOW', note: '中度級（未評定高危險妊娠及新生兒）', lat: 24.9624, lng: 121.2291 },
+            { county: '桃園市', name: '敏盛醫院', fullName: '敏盛綜合醫院', tier: 'YELLOW', note: '中度級（未評定高危險妊娠及新生兒）', lat: 25.0164, lng: 121.3063 },
+            { county: '桃園市', name: '天成醫院', fullName: '天成醫院', tier: 'GREEN', lat: 24.9089, lng: 121.1572 },
+            { county: '桃園市', name: '怡仁醫院', fullName: '怡仁綜合醫院', tier: 'GREEN', lat: 24.9167, lng: 121.1552 },
+            { county: '桃園市', name: '部桃新屋分院', fullName: '衛生福利部桃園醫院新屋分院', tier: 'GREEN', alias: '衛福部 部立 署立', lat: 24.9698, lng: 121.1072 },
+            { county: '新竹市', name: '新竹台大', fullName: '國立臺灣大學醫學院附設醫院新竹臺大分院新竹醫院', tier: 'RED', alias: '臺大 台大', lat: 24.8164, lng: 120.9801 },
+            { county: '新竹市', name: '新竹馬偕', fullName: '台灣基督長老教會馬偕醫療財團法人新竹馬偕紀念醫院、新竹市立馬偕兒童醫院', tier: 'RED', alias: '兒童醫院 兒醫', lat: 24.7972, lng: 121.0031 },
+            { county: '新竹市', name: '新竹國泰', fullName: '國泰醫療財團法人新竹國泰綜合醫院', tier: 'YELLOW', note: '中度級（未評定高危險妊娠及新生兒）', lat: 24.7985, lng: 120.9651 },
+            { county: '新竹市', name: '國軍新竹分院', fullName: '國軍桃園總醫院新竹分院附設民眾診療服務處', tier: 'GREEN', alias: '國軍 軍醫', lat: 24.8167, lng: 120.9624 },
+            { county: '新竹市', name: '新竹南門醫院', fullName: '南門綜合醫院', tier: 'GREEN', lat: 24.8022, lng: 120.9697 },
+            { county: '新竹縣', name: '東元醫院', fullName: '東元醫療社團法人東元綜合醫院', tier: 'RED', lat: 24.8235, lng: 121.0138 },
+            { county: '新竹縣', name: '台大生醫竹北', fullName: '國立臺灣大學醫學院附設醫院新竹臺大分院生醫醫院竹北院區', tier: 'YELLOW', alias: '臺大 台大', lat: 24.8059, lng: 121.0488 },
+            { county: '新竹縣', name: '新竹中國附醫', fullName: '中國醫藥大學新竹附設醫院', tier: 'YELLOW', note: '中度級；具備急診、急性腦中風、急性冠心症、緊急外傷重度級能力', alias: '中國醫 中醫大', lat: 24.8249, lng: 121.0027 },
+            { county: '新竹縣', name: '北榮新竹分院', fullName: '臺北榮民總醫院新竹分院', tier: 'GREEN', note: '一般級；具備急診、緊急外傷、加護病房中度級能力', alias: '榮總 榮民', lat: 24.722, lng: 121.1 },
+            { county: '新竹縣', name: '湖口仁慈', fullName: '天主教仁慈醫療財團法人仁慈醫院', tier: 'GREEN', note: '一般級；具備急診、急性腦中風、急性冠心症、加護病房中度級能力', lat: 24.9004, lng: 121.0455 },
+            { county: '新竹縣', name: '台大生醫竹東', fullName: '國立臺灣大學醫學院附設醫院新竹臺大分院生醫醫院竹東院區', tier: 'GREEN', note: '一般級；具備急診、急性冠心症及加護病房中度級能力', alias: '臺大 台大', lat: 24.7188, lng: 121.0944 },
+            { county: '苗栗縣', name: '為恭醫院', fullName: '為恭醫療財團法人為恭紀念醫院', tier: 'RED', lat: 24.6871, lng: 120.9075 },
+            { county: '苗栗縣', name: '大千醫院', fullName: '大千綜合醫院', tier: 'RED', lat: 24.5511, lng: 120.8148 },
+            { county: '苗栗縣', name: '部立苗栗醫院', fullName: '衛生福利部苗栗醫院', tier: 'YELLOW', note: '中度級；具備急診、急性腦中風、急性冠心症、高危險妊娠及新生兒醫療、加護病房重度級能力', alias: '衛福部 部立 署立', lat: 24.5761, lng: 120.8411 },
+            { county: '苗栗縣', name: '苑裡李綜合', fullName: '李綜合醫療社團法人苑裡李綜合醫院', tier: 'YELLOW', note: '中度級；具備急性腦中風重度級能力', lat: 24.4419, lng: 120.6527 },
+            { county: '苗栗縣', name: '大順醫院', fullName: '大順醫院', tier: 'GREEN', lat: 24.424, lng: 120.8668 },
+            { county: '苗栗縣', name: '通霄光田', fullName: '通霄光田醫院', tier: 'GREEN', lat: 24.489, lng: 120.6785 },
+            { county: '臺中市', name: '台中慈濟', fullName: '佛教慈濟醫療財團法人台中慈濟醫院', tier: 'RED', lat: 24.1956, lng: 120.7223 },
+            { county: '臺中市', name: '澄清中港', fullName: '澄清綜合醫院中港分院', tier: 'RED', alias: '澄清', lat: 24.183, lng: 120.6171 },
+            { county: '臺中市', name: '光田大甲院區', fullName: '光田醫療社團法人光田綜合醫院大甲院區', tier: 'RED', alias: '大甲光田', lat: 24.3465, lng: 120.617 },
+            { county: '臺中市', name: '光田向上院區', fullName: '光田醫療社團法人光田綜合醫院向上院區', tier: 'RED', alias: '沙鹿光田', lat: 24.2355, lng: 120.5585 },
+            { county: '臺中市', name: '中山附醫', fullName: '中山醫學大學附設醫院', tier: 'RED', alias: '中山醫', lat: 24.1216, lng: 120.6501 },
+            { county: '臺中市', name: '童綜合', fullName: '童綜合醫療社團法人童綜合醫院', tier: 'RED', alias: '梧棲', lat: 24.247, lng: 120.5426 },
+            { county: '臺中市', name: '台中榮總', fullName: '臺中榮民總醫院', tier: 'RED', alias: '榮總 榮民 中榮', lat: 24.1846, lng: 120.6048 },
+            { county: '臺中市', name: '中國附醫', fullName: '中國醫藥大學附設醫院、中國醫藥大學兒童醫院', tier: 'RED', alias: '中國醫 中醫大 兒童醫院 兒醫', lat: 24.154, lng: 120.6834 },
+            { county: '臺中市', name: '亞大醫院', fullName: '亞洲大學附屬醫院', tier: 'YELLOW', note: '中度級；具備急性冠心症重度級能力', alias: '亞大', lat: 24.0541, lng: 120.6853 },
+            { county: '臺中市', name: '部立豐原醫院', fullName: '衛生福利部豐原醫院', tier: 'YELLOW', note: '中度級；具備急性冠心症重度級能力', alias: '衛福部 部立 署立', lat: 24.2426, lng: 120.7249 },
+            { county: '臺中市', name: '林新醫院', fullName: '林新醫療社團法人林新醫院', tier: 'YELLOW', note: '中度級；具備急診、急性腦中風、急性冠心症、緊急外傷、加護病房重度級能力', lat: 24.1493, lng: 120.6402 },
+            { county: '臺中市', name: '國軍台中總院', fullName: '國軍臺中總醫院附設民眾診療服務處', tier: 'YELLOW', note: '中度級*；具備急性冠心症重度級能力', alias: '國軍 軍醫 803', lat: 24.1511, lng: 120.7309 },
+            { county: '臺中市', name: '長安醫院', fullName: '長安醫院', tier: 'YELLOW', note: '中度級（未評定高危險妊娠及新生兒）', lat: 24.1312, lng: 120.7196 },
+            { county: '臺中市', name: '部立臺中醫院', fullName: '衛生福利部臺中醫院', tier: 'YELLOW', note: '中度級（未評定高危險妊娠及新生兒）', alias: '衛福部 部立 署立', lat: 24.1403, lng: 120.6754 },
+            { county: '臺中市', name: '大里仁愛', fullName: '仁愛醫療財團法人大里仁愛醫院', tier: 'YELLOW', note: '中度級*；具備急性冠心症重度級能力', lat: 24.1091, lng: 120.6806 },
+            { county: '臺中市', name: '大甲李綜合', fullName: '李綜合醫療社團法人大甲李綜合醫院', tier: 'YELLOW', note: '中度級（未評定高危險妊娠及新生兒）', lat: 24.3507, lng: 120.6182 },
+            { county: '臺中市', name: '澄清醫院', fullName: '澄清綜合醫院', tier: 'YELLOW', note: '中度級（未評定高危險妊娠及新生兒）', lat: 24.1428, lng: 120.6817 },
+            { county: '臺中市', name: '烏日林新', fullName: '林新醫療社團法人烏日林新醫院', tier: 'YELLOW', lat: 24.1097, lng: 120.5981 },
+            { county: '臺中市', name: '清泉醫院', fullName: '清泉醫院', tier: 'GREEN', lat: 24.217, lng: 120.6665 },
+            { county: '臺中市', name: '東勢農民醫院', fullName: '東勢區農會附設農民醫院', tier: 'GREEN', lat: 24.2536, lng: 120.8291 },
+            { county: '臺中市', name: '國軍中清分院', fullName: '國軍臺中總醫院中清分院附設民眾診療服務處', tier: 'GREEN', alias: '國軍 軍醫', lat: 24.163, lng: 120.6723 },
+            { county: '臺中市', name: '賢德醫院', fullName: '賢德醫院', tier: 'GREEN', lat: 24.1452, lng: 120.7143 },
+            { county: '臺中市', name: '台中老人醫院', fullName: '臺中市立老人復健綜合醫院（委託財團法人中國醫藥大學興建經營）', tier: 'GREEN', alias: '中國醫 中醫大', lat: 24.1631, lng: 120.723 },
+            { county: '彰化縣', name: '彰濱秀傳', fullName: '秀傳醫療財團法人彰濱秀傳紀念醫院', tier: 'RED', alias: '鹿港', lat: 24.0783, lng: 120.4107 },
+            { county: '彰化縣', name: '彰化秀傳', fullName: '秀傳醫療社團法人秀傳紀念醫院', tier: 'RED', lat: 24.0648, lng: 120.5377 },
+            { county: '彰化縣', name: '彰化基督教醫院', fullName: '彰化基督教醫療財團法人彰化基督教醫院、彰化基督教兒童醫院', tier: 'RED', alias: '基督教 兒童醫院 兒醫 彰基', lat: 24.0715, lng: 120.5441 },
+            { county: '彰化縣', name: '員林基督教', fullName: '彰化基督教醫療財團法人員林基督教醫院', tier: 'YELLOW', alias: '基督教', lat: 23.9628, lng: 120.5671 },
+            { county: '彰化縣', name: '鹿港基督教', fullName: '彰化基督教醫療財團法人鹿港基督教醫院', tier: 'YELLOW', note: '中度級（未評定高危險妊娠及新生兒）', alias: '基督教', lat: 24.0553, lng: 120.4684 },
+            { county: '彰化縣', name: '二林基督教', fullName: '彰化基督教醫療財團法人二林基督教醫院', tier: 'YELLOW', note: '中度級（未評定高危險妊娠及新生兒）', alias: '基督教', lat: 23.8937, lng: 120.3633 },
+            { county: '彰化縣', name: '部立彰化醫院', fullName: '衛生福利部彰化醫院', tier: 'YELLOW', note: '中度級（未評定高危險妊娠及新生兒）', alias: '衛福部 部立 署立', lat: 23.9508, lng: 120.5272 },
+            { county: '彰化縣', name: '員榮員生院區', fullName: '員榮醫療社團法人員榮醫院員生院區', tier: 'YELLOW', note: '中度級（未評定高危險妊娠及新生兒）', lat: 23.9591, lng: 120.5663 },
+            { county: '彰化縣', name: '仁和醫院', fullName: '仁和醫院', tier: 'GREEN', lat: 23.858, lng: 120.5879 },
+            { county: '彰化縣', name: '道安醫院', fullName: '道安醫院', tier: 'GREEN', lat: 23.9615, lng: 120.4803 },
+            { county: '彰化縣', name: '員榮醫院', fullName: '員榮醫療社團法人員榮醫院', tier: 'GREEN', note: '一般級；具備急診、急性冠心症、緊急外傷、加護病房中度級能力', lat: 23.9533, lng: 120.5747 },
+            { county: '彰化縣', name: '道周醫院', fullName: '道周醫療社團法人道周醫院', tier: 'GREEN', lat: 24.1107, lng: 120.4918 },
+            { county: '彰化縣', name: '卓醫院', fullName: '卓醫院', tier: 'GREEN', lat: 23.8722, lng: 120.5154 },
+            { county: '彰化縣', name: '漢銘基督教', fullName: '彰化基督教醫療財團法人漢銘基督教醫院', tier: 'GREEN', alias: '基督教', lat: 24.0613, lng: 120.536 },
+            { county: '南投縣', name: '埔里基督教', fullName: '埔基醫療財團法人埔里基督教醫院', tier: 'YELLOW', note: '中度級；具備急性腦中風、急性冠心症重度級能力', alias: '基督教 埔基', lat: 23.9704, lng: 120.9466 },
+            { county: '南投縣', name: '部立南投醫院', fullName: '衛生福利部南投醫院', tier: 'RED', alias: '衛福部 部立 署立', lat: 23.914, lng: 120.6851 },
+            { county: '南投縣', name: '中榮埔里分院', fullName: '臺中榮民總醫院埔里分院', tier: 'YELLOW', note: '中度級*；具備急性腦中風重度級能力', alias: '榮總 榮民', lat: 23.9755, lng: 120.9969 },
+            { county: '南投縣', name: '竹山秀傳', fullName: '竹山秀傳醫療社團法人竹山秀傳醫院', tier: 'YELLOW', note: '中度級*；具備急性腦中風重度級能力', lat: 23.8, lng: 120.7143 },
+            { county: '南投縣', name: '南投基督教', fullName: '彰化基督教醫療財團法人南投基督教醫院', tier: 'YELLOW', note: '中度級（未評定高危險妊娠及新生兒）', alias: '基督教', lat: 23.8988, lng: 120.6838 },
+            { county: '南投縣', name: '佑民醫院', fullName: '佑民醫療社團法人佑民醫院', tier: 'YELLOW', note: '中度級*；具備急性腦中風、急性冠心症重度級能力', lat: 23.9605, lng: 120.6818 },
+            { county: '南投縣', name: '東華醫院', fullName: '東華醫院', tier: 'GREEN', lat: 23.7643, lng: 120.7001 },
+            { county: '雲林縣', name: '台大雲林分院', fullName: '國立臺灣大學醫學院附設醫院雲林分院', tier: 'RED', alias: '臺大 台大', lat: 23.697, lng: 120.5256 },
+            { county: '雲林縣', name: '若瑟醫院', fullName: '天主教若瑟醫療財團法人若瑟醫院', tier: 'YELLOW', lat: 23.7083, lng: 120.4376 },
+            { county: '雲林縣', name: '北港附醫', fullName: '中國醫藥大學北港附設醫院', tier: 'YELLOW', note: '中度級（未評定高危險妊娠及新生兒）', alias: '中國醫 中醫大', lat: 23.5897, lng: 120.3075 },
+            { county: '雲林縣', name: '雲林基督教', fullName: '彰化基督教醫療財團法人雲林基督教醫院', tier: 'YELLOW', note: '中度級（未評定高危險妊娠及新生兒）', alias: '基督教', lat: 23.781, lng: 120.4421 },
+            { county: '雲林縣', name: '成大斗六分院', fullName: '國立成功大學醫學院附設醫院斗六分院', tier: 'GREEN', note: '一般級；具備急診、加護病房中度級能力', alias: '成大', lat: 23.7025, lng: 120.5457 },
+            { county: '雲林縣', name: '雲林長庚', fullName: '長庚醫療財團法人雲林長庚紀念醫院', tier: 'GREEN', note: '一般級；具備急診、加護病房中度級能力', lat: 23.7955, lng: 120.2181 },
+            { county: '雲林縣', name: '台大虎尾院區', fullName: '國立臺灣大學醫學院附設醫院雲林分院虎尾院區', tier: 'GREEN', alias: '臺大 台大', lat: 23.7348, lng: 120.4264 },
+            { county: '嘉義市', name: '嘉義基督教', fullName: '戴德森醫療財團法人嘉義基督教醫院', tier: 'RED', alias: '基督教 嘉基', lat: 23.5015, lng: 120.452 },
+            { county: '嘉義市', name: '聖馬爾定', fullName: '天主教中華聖母修女會醫療財團法人天主教聖馬爾定醫院', tier: 'YELLOW', lat: 23.4758, lng: 120.4674 },
+            { county: '嘉義市', name: '中榮嘉義分院', fullName: '臺中榮民總醫院嘉義分院', tier: 'YELLOW', note: '中度級（未評定高危險妊娠及新生兒）', alias: '榮總 榮民', lat: 23.4667, lng: 120.4229 },
+            { county: '嘉義市', name: '嘉義陽明醫院', fullName: '陽明醫院', tier: 'GREEN', note: '一般級；具備急診、急性冠心症、加護病房中度級能力', lat: 23.4805, lng: 120.4533 },
+            { county: '嘉義市', name: '部立嘉義醫院', fullName: '衛生福利部嘉義醫院', tier: 'GREEN', alias: '衛福部 部立 署立', lat: 23.4813, lng: 120.4293 },
+            { county: '嘉義縣', name: '嘉義長庚', fullName: '長庚醫療財團法人嘉義長庚紀念醫院', tier: 'RED', lat: 23.4627, lng: 120.2861 },
+            { county: '嘉義縣', name: '大林慈濟', fullName: '佛教慈濟醫療財團法人大林慈濟醫院', tier: 'RED', lat: 23.5957, lng: 120.4549 },
+            { county: '嘉義縣', name: '部立朴子醫院', fullName: '衛生福利部朴子醫院', tier: 'GREEN', alias: '衛福部 部立 署立', lat: 23.4647, lng: 120.2346 },
+            { county: '嘉義縣', name: '中榮灣橋分院', fullName: '臺中榮民總醫院灣橋分院', tier: 'GREEN', alias: '榮總 榮民', lat: 23.4873, lng: 120.5067 },
+            { county: '臺南市', name: '永康奇美', fullName: '奇美醫療財團法人奇美醫院', tier: 'RED', alias: '奇美醫院', lat: 23.0206, lng: 120.2219 },
+            { county: '臺南市', name: '成大醫院', fullName: '國立成功大學醫學院附設醫院', tier: 'RED', alias: '成大 成大附醫', lat: 23.0018, lng: 120.2191 },
+            { county: '臺南市', name: '安南醫院', fullName: '臺南市立安南醫院（委託中國醫藥大學興建經營）', tier: 'YELLOW', note: '中度級；具備急診、急性腦中風、急性冠心症、高危險妊娠及新生兒醫療、加護病房重度級能力', alias: '中國醫 中醫大', lat: 23.0638, lng: 120.2152 },
+            { county: '臺南市', name: '柳營奇美', fullName: '奇美醫療財團法人柳營奇美醫院', tier: 'YELLOW', lat: 23.2775, lng: 120.3235 },
+            { county: '臺南市', name: '郭綜合', fullName: '郭綜合醫院', tier: 'YELLOW', lat: 22.9961, lng: 120.1972 },
+            { county: '臺南市', name: '台南新樓', fullName: '台灣基督長老教會新樓醫療財團法人台南新樓醫院', tier: 'YELLOW', lat: 22.9904, lng: 120.2156 },
+            { county: '臺南市', name: '麻豆新樓', fullName: '台灣基督長老教會新樓醫療財團法人麻豆新樓醫院', tier: 'YELLOW', note: '中度級（未評定高危險妊娠及新生兒）', lat: 23.1755, lng: 120.2415 },
+            { county: '臺南市', name: '佳里奇美', fullName: '奇美醫療財團法人佳里奇美醫院', tier: 'YELLOW', note: '中度級（未評定高危險妊娠及新生兒）', lat: 23.1782, lng: 120.1815 },
+            { county: '臺南市', name: '部立臺南醫院', fullName: '衛生福利部臺南醫院', tier: 'YELLOW', note: '中度級（未評定高危險妊娠及新生兒）', alias: '衛福部 部立 署立', lat: 22.9963, lng: 120.2094 },
+            { county: '臺南市', name: '台南市立醫院', fullName: '台南市立醫院（委託秀傳醫療社團法人經營）', tier: 'YELLOW', note: '中度級；具備急診、急性腦中風、急性冠心症、加護病房重度級能力', lat: 22.9718, lng: 120.2268 },
+            { county: '臺南市', name: '高榮臺南分院', fullName: '高雄榮民總醫院臺南分院', tier: 'GREEN', note: '一般級；具備急診、緊急外傷、加護病房中度級能力', alias: '榮總 榮民', lat: 23.0056, lng: 120.2372 },
+            { county: '臺南市', name: '部南新化分院', fullName: '衛生福利部臺南醫院新化分院', tier: 'GREEN', note: '一般級；具備急診中度級能力', alias: '衛福部 部立 署立', lat: 23.0385, lng: 120.3228 },
+            { county: '臺南市', name: '部立新營醫院', fullName: '衛生福利部新營醫院', tier: 'GREEN', alias: '衛福部 部立 署立', lat: 23.3075, lng: 120.3125 },
+            { county: '高雄市', name: '高醫附醫', fullName: '財團法人私立高雄醫學大學附設中和紀念醫院', tier: 'RED', alias: '高醫 中和紀念', lat: 22.6464, lng: 120.3095 },
+            { county: '高雄市', name: '義大醫院', fullName: '義大醫療財團法人義大醫院', tier: 'RED', lat: 22.7659, lng: 120.3637 },
+            { county: '高雄市', name: '高雄榮總', fullName: '高雄榮民總醫院', tier: 'RED', alias: '榮總 榮民 高榮', lat: 22.6794, lng: 120.3235 },
+            { county: '高雄市', name: '高雄長庚', fullName: '長庚醫療財團法人高雄長庚紀念醫院', tier: 'RED', alias: '高長', lat: 22.6489, lng: 120.3549 },
+            { county: '高雄市', name: '國軍左營總院', fullName: '國軍左營總醫院附設民眾診療服務處', tier: 'YELLOW', alias: '國軍 軍醫 海軍總醫院 左營', lat: 22.7028, lng: 120.2908 },
+            { county: '高雄市', name: '部立旗山醫院', fullName: '衛生福利部旗山醫院', tier: 'YELLOW', note: '中度級；具備急診、急性腦中風、加護病房重度級能力', alias: '衛福部 部立 署立', lat: 22.8805, lng: 120.483 },
+            { county: '高雄市', name: '小港醫院', fullName: '高雄市立小港醫院（委託財團法人私立高雄醫學大學經營）', tier: 'YELLOW', note: '中度級；具備急診、急性腦中風重度級能力', alias: '高醫', lat: 22.5675, lng: 120.3634 },
+            { county: '高雄市', name: '阮綜合', fullName: '阮綜合醫療社團法人阮綜合醫院', tier: 'YELLOW', note: '中度級（未評定高危險妊娠及新生兒）', lat: 22.6155, lng: 120.298 },
+            { county: '高雄市', name: '國軍高雄總院', fullName: '國軍高雄總醫院附設民眾診療服務處', tier: 'YELLOW', note: '中度級*；具備急診、急性腦中風、急性冠心症、緊急外傷、加護病房重度級能力', alias: '國軍 軍醫 802', lat: 22.6267, lng: 120.3409 },
+            { county: '高雄市', name: '高市聯合醫院', fullName: '高雄市立聯合醫院', tier: 'YELLOW', note: '中度級（未評定高危險妊娠及新生兒）', lat: 22.6555, lng: 120.2909 },
+            { county: '高雄市', name: '大同醫院', fullName: '高雄市立大同醫院', tier: 'YELLOW', note: '中度級*；具備急性冠心症重度級能力', lat: 22.6271, lng: 120.2973 },
+            { county: '高雄市', name: '杏和醫院', fullName: '杏和醫院', tier: 'GREEN', lat: 22.5975, lng: 120.3358 },
+            { county: '高雄市', name: '建佑醫院', fullName: '建佑醫院', tier: 'GREEN', lat: 22.5039, lng: 120.3868 },
+            { county: '高雄市', name: '聖功醫院', fullName: '天主教聖功醫療財團法人聖功醫院', tier: 'GREEN', lat: 22.6328, lng: 120.3256 },
+            { county: '高雄市', name: '岡山醫院', fullName: '高雄市立岡山醫院（委託秀傳醫療社團法人經營）', tier: 'GREEN', lat: 22.797, lng: 120.2945 },
+            { county: '高雄市', name: '高醫岡山', fullName: '財團法人私立高雄醫學大學附設高醫岡山醫院', tier: 'YELLOW', alias: '高醫', lat: 22.7791, lng: 120.3012 },
+            { county: '高雄市', name: '鳳山醫院', fullName: '高雄市立鳳山醫院（委託長庚醫療財團法人經營）', tier: 'GREEN', note: '一般級；具備急診、急性腦中風、急性冠心症、加護病房中度級能力', lat: 22.6285, lng: 120.3631 },
+            { county: '高雄市', name: '健仁醫院', fullName: '健仁醫院', tier: 'GREEN', lat: 22.7237, lng: 120.329 },
+            { county: '高雄市', name: '國軍岡山分院', fullName: '國軍左營總醫院岡山分院附設民眾診療服務處', tier: 'GREEN', alias: '國軍 軍醫', lat: 22.7887, lng: 120.2862 },
+            { county: '高雄市', name: '民生醫院', fullName: '高雄市立民生醫院', tier: 'GREEN', lat: 22.6268, lng: 120.3238 },
+            { county: '高雄市', name: '旗津醫院', fullName: '高雄市立旗津醫院（委託財團法人私立高雄醫學大學經營）', tier: 'GREEN', alias: '高醫', lat: 22.5903, lng: 120.2851 },
+            { county: '高雄市', name: '義大大昌', fullName: '義大醫療財團法人義大大昌醫院', tier: 'GREEN', lat: 22.6575, lng: 120.3197 },
+            { county: '高雄市', name: '高雄秀傳', fullName: '秀傳醫療社團法人高雄秀傳紀念醫院', tier: 'GREEN', lat: 22.8348, lng: 120.2661 },
+            { county: '屏東縣', name: '屏東基督教', fullName: '屏基醫療財團法人屏東基督教醫院', tier: 'RED', alias: '基督教 屏基', lat: 22.6825, lng: 120.5027 },
+            { county: '屏東縣', name: '東港安泰', fullName: '安泰醫療社團法人安泰醫院', tier: 'RED', lat: 22.4739, lng: 120.4595 },
+            { county: '屏東縣', name: '輔英附醫', fullName: '輔英科技大學附設醫院', tier: 'YELLOW', lat: 22.4646, lng: 120.4531 },
+            { county: '屏東縣', name: '寶建醫院', fullName: '寶建醫療社團法人寶建醫院', tier: 'YELLOW', note: '中度級（未評定高危險妊娠及新生兒）', lat: 22.6818, lng: 120.484 },
+            { county: '屏東縣', name: '枋寮醫院', fullName: '枋寮醫療社團法人枋寮醫院', tier: 'YELLOW', note: '中度級*；具備急性冠心症重度級能力', lat: 22.364, lng: 120.5965 },
+            { county: '屏東縣', name: '部立屏東醫院', fullName: '衛生福利部屏東醫院', tier: 'YELLOW', note: '中度級（未評定高危險妊娠及新生兒）', alias: '衛福部 部立 署立', lat: 22.6743, lng: 120.4959 },
+            { county: '屏東縣', name: '國仁醫院', fullName: '國仁醫院', tier: 'GREEN', note: '一般級；具備加護病房中度級能力', lat: 22.6585, lng: 120.5145 },
+            { county: '屏東縣', name: '潮州安泰', fullName: '安泰醫療社團法人潮州安泰醫院', tier: 'GREEN', note: '一般級；具備急診、加護病房中度級能力', lat: 22.5539, lng: 120.5471 },
+            { county: '屏東縣', name: '恆春旅遊醫院', fullName: '衛生福利部恆春旅遊醫院', tier: 'GREEN', note: '一般級；具備急診、急性腦中風、加護病房中度級能力', alias: '衛福部 部立 署立', lat: 21.999, lng: 120.745 },
+            { county: '屏東縣', name: '屏東南門醫院', fullName: '南門醫療社團法人南門醫院', tier: 'GREEN', note: '一般級；具備急診、緊急外傷中度級能力', lat: 22.0009, lng: 120.7454 },
+            { county: '屏東縣', name: '恆春基督教', fullName: '恆基醫療財團法人恆春基督教醫院', tier: 'GREEN', note: '一般級；具備急診、高危險妊娠及新生兒醫療中度級能力', alias: '基督教', lat: 22.0023, lng: 120.7414 },
+            { county: '屏東縣', name: '大新醫院', fullName: '大新醫院', tier: 'GREEN', lat: 22.8238, lng: 120.5997 },
+            { county: '屏東縣', name: '屏榮龍泉分院', fullName: '屏東榮民總醫院龍泉分院', tier: 'GREEN', alias: '榮總 榮民', lat: 22.6751, lng: 120.5983 },
+            { county: '屏東縣', name: '國軍屏東分院', fullName: '國軍高雄總醫院屏東分院附設民眾診療服務處', tier: 'GREEN', alias: '國軍 軍醫', lat: 22.6333, lng: 120.4876 },
+            { county: '屏東縣', name: '屏東榮總', fullName: '屏東榮民總醫院', tier: 'YELLOW', note: '中度級（未評定高危險妊娠及新生兒）', alias: '榮總 榮民 屏榮', lat: 22.6625, lng: 120.4748 },
+            { county: '澎湖縣', name: '三總澎湖分院', fullName: '三軍總醫院澎湖分院附設民眾診療服務處', tier: 'YELLOW', note: '中度級；具備高危險妊娠及新生兒醫療、加護病房重度級能力', alias: '三總 軍醫', lat: 23.5554, lng: 119.5836 },
+            { county: '澎湖縣', name: '部立澎湖醫院', fullName: '衛生福利部澎湖醫院', tier: 'YELLOW', note: '中度級*；具備急診、急性腦中風、急性冠心症重度級能力', alias: '衛福部 部立 署立', lat: 23.5642, lng: 119.5659 },
+            { county: '花蓮縣', name: '花蓮慈濟', fullName: '佛教慈濟醫療財團法人花蓮慈濟醫院', tier: 'RED', lat: 23.9956, lng: 121.5924 },
+            { county: '花蓮縣', name: '門諾醫院', fullName: '臺灣基督教門諾會醫療財團法人門諾醫院', tier: 'YELLOW', alias: '基督教', lat: 23.9881, lng: 121.6259 },
+            { county: '花蓮縣', name: '國軍花蓮總院', fullName: '國軍花蓮總醫院附設民眾診療服務處', tier: 'YELLOW', alias: '國軍 軍醫 805', lat: 24.0236, lng: 121.6064 },
+            { county: '花蓮縣', name: '北榮玉里分院', fullName: '臺北榮民總醫院玉里分院', tier: 'GREEN', note: '一般級；具備急診、急性腦中風、高危險妊娠及新生兒醫療、加護病房中度級能力', alias: '榮總 榮民', lat: 23.3378, lng: 121.3111 },
+            { county: '花蓮縣', name: '北榮鳳林分院', fullName: '臺北榮民總醫院鳳林分院', tier: 'GREEN', alias: '榮總 榮民', lat: 23.726, lng: 121.4399 },
+            { county: '花蓮縣', name: '部立花蓮醫院', fullName: '衛生福利部花蓮醫院', tier: 'GREEN', alias: '衛福部 部立 署立', lat: 23.979, lng: 121.612 },
+            { county: '花蓮縣', name: '部花豐濱分院', fullName: '衛生福利部花蓮醫院豐濱原住民分院', tier: 'GREEN', alias: '衛福部 部立 署立', lat: 23.602, lng: 121.5214 },
+            { county: '花蓮縣', name: '玉里慈濟', fullName: '佛教慈濟醫療財團法人玉里慈濟醫院', tier: 'GREEN', lat: 23.3348, lng: 121.3184 },
+            { county: '臺東縣', name: '台東馬偕', fullName: '台灣基督長老教會馬偕醫療財團法人台東馬偕紀念醫院', tier: 'RED', lat: 22.7509, lng: 121.1408 },
+            { county: '臺東縣', name: '台東基督教', fullName: '東基醫療財團法人台東基督教醫院', tier: 'GREEN', note: '一般級；具備急診、急性腦中風、急性冠心症、高危險妊娠及新生兒醫療、加護病房中度級能力', alias: '基督教 東基', lat: 22.7639, lng: 121.1461 },
+            { county: '臺東縣', name: '部立臺東醫院', fullName: '衛生福利部臺東醫院', tier: 'GREEN', note: '一般級；具備加護病房中度級能力', alias: '衛福部 部立 署立', lat: 22.7573, lng: 121.1507 },
+            { county: '臺東縣', name: '關山慈濟', fullName: '佛教慈濟醫療財團法人關山慈濟醫院', tier: 'GREEN', lat: 23.0573, lng: 121.1667 },
+            { county: '臺東縣', name: '北榮臺東分院', fullName: '臺北榮民總醫院臺東分院', tier: 'GREEN', alias: '榮總 榮民', lat: 22.7727, lng: 121.1328 }
         ];
+        const HOSPITAL_COUNTIES = ['基隆市', '臺北市', '新北市', '桃園市', '新竹市', '新竹縣', '苗栗縣', '臺中市', '彰化縣', '南投縣', '雲林縣',
+            '嘉義市', '嘉義縣', '臺南市', '高雄市', '屏東縣', '宜蘭縣', '花蓮縣', '臺東縣', '澎湖縣', '金門縣', '連江縣'];
+        const HOSPITAL_DEFAULT_COUNTY = '臺南市';
+        const HOSP_COUNTY_KEY = 'tainan_ems_hospital_county';
+        // 目前列哪個縣市，以及是怎麼決定的：stored 上次用的、event 賽事地點、preset 賽道基準點、gps 定位查地址、nearest 定位後依最近醫院推估、manual 手動
+        let hospitalCounty = HOSPITAL_DEFAULT_COUNTY;
+        let hospitalCountySource = 'stored';
+        try {
+            const savedCounty = localStorage.getItem(HOSP_COUNTY_KEY);
+            if (HOSPITAL_COUNTIES.includes(savedCounty)) hospitalCounty = savedCounty;
+        } catch (e) { /* 讀不到就用預設 */ }
 
-        let userLocation = { lat: 22.9935, lng: 120.1965, isRealGPS: false };
+        function hospNorm(s) {
+            return String(s || '').replace(/台/g, '臺').replace(/[\s　（）()・·．.、,，-]/g, '').toLowerCase();
+        }
+
+        /** 全名去掉法人、基金會等前綴：「長庚醫療財團法人林口長庚紀念醫院」→「林口長庚紀念醫院」 */
+        function hospCoreName(full) {
+            let s = String(full || '').replace(/（[^）]*）|\([^)]*\)/g, '').split('、')[0];
+            const a = s.lastIndexOf('法人');
+            const b = s.lastIndexOf('基金會');
+            if (b > a && b >= 0) s = s.slice(b + 3);
+            else if (a >= 0) s = s.slice(a + 2);
+            return s.replace(/^(私立|天主教|佛教)/, '').replace(/附設民眾診療服務處$/, '');
+        }
+
+        const HOSP_SEARCH = HOSPITALS.map(h => ({
+            h,
+            short: hospNorm(h.name),
+            full: hospNorm(h.fullName),
+            core: hospNorm(hospCoreName(h.fullName)),
+            aliases: new Set(String(h.alias || '').split(/\s+/).map(hospNorm).filter(Boolean)),
+            hay: [h.name, h.fullName, h.county].concat(String(h.alias || '').split(/\s+/)).map(hospNorm).filter(Boolean).join('|')
+        }));
+
+        function hospSubseq(t, s) {
+            let j = 0;
+            for (let i = 0; i < s.length && j < t.length; i++) if (s[i] === t[j]) j++;
+            return j === t.length;
+        }
+
+        /** 像 Google 一樣：打關鍵字（可空格分開，例如「高雄 長庚」）找全國的急救責任醫院。 */
+        function searchHospitals(q, limit) {
+            const tokens = String(q || '').split(/[\s　]+/).map(hospNorm).filter(Boolean);
+            if (!tokens.length) return [];
+            const out = [];
+            HOSP_SEARCH.forEach(x => {
+                let score = 0;
+                for (const t of tokens) {
+                    let s = 0;
+                    if (x.short === t) s = 100;
+                    else if (x.aliases.has(t)) s = 90;   // 俗稱完全相符（例如「高榮」「林長」「802」）
+                    else if (x.short.startsWith(t)) s = 80;
+                    else if (x.short.includes(t)) s = 60;
+                    else if (x.hay.includes(t)) s = 45;
+                    else if (t.length >= 2 && hospSubseq(t, x.short)) s = 30;
+                    else if (t.length >= 2 && hospSubseq(t, x.full)) s = 12;
+                    if (!s) return;
+                    score += s;
+                }
+                if (x.h.county === hospitalCounty) score += 6;
+                score += ({ RED: 3, YELLOW: 2, GREEN: 1 })[x.h.tier] || 0;
+                out.push({ h: x.h, score });
+            });
+            out.sort((a, b) => (b.score - a.score) || a.h.name.localeCompare(b.h.name, 'zh-Hant'));
+            return out.slice(0, limit || 8).map(x => x.h);
+        }
+
+        /** 依名稱找醫院（存檔的簡稱、全名或手動打的字）；找不到回傳 null。 */
+        function findHospital(name) {
+            const clean = hospNorm(name);
+            if (!clean) return null;
+            const exact = HOSP_SEARCH.find(x => x.short === clean || x.full === clean || x.core === clean);
+            if (exact) return exact.h;
+            // 打的字裡含有醫院簡稱或全名主體（例如「成大醫院急診」）→ 取最長的，避免「仁愛醫院」配錯家
+            let best = null;
+            let bestLen = 0;
+            HOSP_SEARCH.forEach(x => {
+                [x.short, x.core].forEach(k => {
+                    if (k.length >= 3 && k.length > bestLen && clean.includes(k)) { best = x.h; bestLen = k.length; }
+                });
+            });
+            return best;
+        }
+
+        const LEGACY_COUNTY = { '臺北縣': '新北市', '桃園縣': '桃園市', '臺中縣': '臺中市', '臺南縣': '臺南市', '高雄縣': '高雄市' };
+
+        /** 從地址找縣市（取最前面出現的縣市名）。 */
+        function countyFromAddress(addr) {
+            const s = String(addr || '').replace(/台/g, '臺');
+            let best = null;
+            let at = Infinity;
+            HOSPITAL_COUNTIES.concat(Object.keys(LEGACY_COUNTY)).forEach(c => {
+                const i = s.indexOf(c);
+                if (i !== -1 && i < at) { at = i; best = LEGACY_COUNTY[c] || c; }
+            });
+            return best;
+        }
+
+        /** 離線時用最近的急救責任醫院所在縣市推估（縣市交界附近可能不準，可手動切換）。 */
+        function countyByNearestHospital(lat, lng) {
+            let best = null;
+            let bd = Infinity;
+            HOSPITALS.forEach(h => {
+                if (typeof h.lat !== 'number') return;
+                const d = calcDistanceKm(lat, lng, h.lat, h.lng);
+                if (d < bd) { bd = d; best = h.county; }
+            });
+            return best;
+        }
+
+        function hospitalDistanceUsable() {
+            return !!(userLocation && (userLocation.isRealGPS || userLocation.preset || hospitalCounty === HOSPITAL_DEFAULT_COUNTY));
+        }
+
+        /** 目前縣市的急救責任醫院：有位置就由近到遠；沒有座標的排後面（依等級）。 */
+        function countyHospitalsSorted(tierFilter) {
+            const useDist = hospitalDistanceUsable();
+            const rank = { RED: 0, YELLOW: 1, GREEN: 2 };
+            return HOSPITALS
+                .filter(h => h.county === hospitalCounty && (!tierFilter || tierFilter === 'ALL' || h.tier === tierFilter))
+                .map(h => ({ ...h, distanceKm: useDist && typeof h.lat === 'number' ? calcDistanceKm(userLocation.lat, userLocation.lng, h.lat, h.lng) : null }))
+                .sort((a, b) => {
+                    if (a.distanceKm !== null && b.distanceKm !== null) return a.distanceKm - b.distanceKm;
+                    if (a.distanceKm !== null) return -1;
+                    if (b.distanceKm !== null) return 1;
+                    return rank[a.tier] - rank[b.tier];
+                });
+        }
+
+        function hospitalCountySourceText() {
+            return ({ gps: '依定位', nearest: '依定位推估', preset: '依賽道基準點', event: '依賽事地點', manual: '手動選擇' })[hospitalCountySource] || '';
+        }
+
+        function hospitalCountyDescText() {
+            return `${hospitalCounty}急救責任醫院（${hospitalDistanceUsable() ? '依距離排序' : '依等級排序'}，圓點顏色＝等級）；跨縣市請在下面搜尋`;
+        }
+
+        function hospitalCountyOptionsHtml() {
+            return HOSPITAL_COUNTIES.map(c => `<option value="${c}" ${c === hospitalCounty ? 'selected' : ''}>${c}</option>`).join('');
+        }
+
+        function syncHospitalCountyUi() {
+            document.querySelectorAll('select[data-hosp-county]').forEach(sel => {
+                if (!sel.options.length) sel.innerHTML = hospitalCountyOptionsHtml();
+                sel.value = hospitalCounty;
+            });
+            document.querySelectorAll('[data-hosp-county-note]').forEach(el => { el.textContent = hospitalCountySourceText(); });
+            document.querySelectorAll('[data-hosp-county-name]').forEach(el => { el.textContent = hospitalCounty; });
+            document.querySelectorAll('[data-hosp-county-desc]').forEach(el => { el.textContent = hospitalCountyDescText(); });
+        }
+
+        function setHospitalCounty(c, source, opts) {
+            if (!HOSPITAL_COUNTIES.includes(c)) return false;
+            const changed = c !== hospitalCounty;
+            hospitalCounty = c;
+            hospitalCountySource = source;
+            try { localStorage.setItem(HOSP_COUNTY_KEY, c); } catch (e) { /* 存不了沒關係 */ }
+            syncHospitalCountyUi();
+            renderHospitalQuickButtons();
+            refreshRunHospitalList();
+            if (changed && opts && opts.toast) showToast(opts.toast, 'info');
+            return changed;
+        }
+
+        let countyGeoCache = null;   // 上次查地址得到的縣市；2 公里內不重查
+
+        /** 定位後自動切到所在縣市：先用最近的醫院推估（離線也行），有地址就以地址為準。 */
+        async function autoCountyFromLocation(lat, lng, opts) {
+            opts = opts || {};
+            const apply = (c, src) => setHospitalCounty(c, src, { toast: `已依定位切換到${c}的急救責任醫院` });
+            let county = opts.address ? countyFromAddress(opts.address) : null;
+            if (!county && countyGeoCache && calcDistanceKm(lat, lng, countyGeoCache.lat, countyGeoCache.lng) < 2) county = countyGeoCache.county;
+            if (county) {
+                countyGeoCache = { lat, lng, county };
+                apply(county, 'gps');
+                return county;
+            }
+            const guess = countyByNearestHospital(lat, lng);
+            if (guess) apply(guess, 'nearest');
+            if (opts.lookup && navigator.onLine && !authBlocked && staffSession && ['ADMIN', 'EDITOR'].includes(staffSession.permission)) {
+                try {
+                    const res = await api('apiReverseGeocode', staffSession.token, lat, lng);
+                    const c = res && res.ok ? countyFromAddress(res.address) : null;
+                    if (c) {
+                        countyGeoCache = { lat, lng, county: c };
+                        apply(c, 'gps');
+                        return c;
+                    }
+                } catch (e) { /* 查不到地址就用推估的 */ }
+            }
+            return guess;
+        }
+
+        // ---------- 醫院搜尋：打關鍵字跳出選項；沒有要的就照打的字存 ----------
+        let hospSuggestState = null;   // { input, items, active }
+
+        function hospSuggestBox(input) {
+            return input && input.parentElement ? input.parentElement.querySelector('[data-hosp-suggest]') : null;
+        }
+
+        function hideHospSuggest() {
+            const st = hospSuggestState;
+            hospSuggestState = null;
+            if (!st) return;
+            const box = hospSuggestBox(st.input);
+            if (box) { box.classList.add('hidden'); box.innerHTML = ''; }
+        }
+
+        function showHospSuggest(input) {
+            const box = hospSuggestBox(input);
+            if (!box) return;
+            const q = String(input.value || '').trim();
+            const items = q ? searchHospitals(q, 8) : [];
+            const exactOnly = items.length === 1 && hospNorm(items[0].name) === hospNorm(q);
+            if (!items.length || exactOnly) {
+                box.classList.add('hidden');
+                box.innerHTML = '';
+                if (hospSuggestState && hospSuggestState.input === input) hospSuggestState = null;
+                return;
+            }
+            hospSuggestState = { input, items, active: -1 };
+            box.innerHTML = items.map((h, i) => {
+                const st = HOSPITAL_TIER_STYLE[h.tier];
+                return `<button type="button" data-hosp-pick="${i}" class="w-full text-left px-3 py-2 hover:bg-slate-50 border-b border-slate-100 block">
+                    <span class="flex items-center gap-1.5 text-sm font-black text-slate-900"><span class="inline-block w-2 h-2 rounded-full shrink-0 ${st ? st.dotClass : 'bg-slate-400'}"></span><span class="truncate">${escapeHtml(h.name)}</span>
+                        <span class="ml-auto shrink-0 text-[11px] font-bold text-slate-500">${escapeHtml(h.county)}${st ? '・' + st.label : ''}</span></span>
+                    <span class="block text-[11px] font-bold text-slate-500 truncate">${escapeHtml(h.fullName)}</span></button>`;
+            }).join('') + '<div class="px-3 py-1.5 text-[11px] font-bold text-slate-400 bg-slate-50 rounded-b-xl">沒有要的醫院？直接打完整名稱就好<span class="block text-[10px] font-normal">醫院位置 © OpenStreetMap 貢獻者</span></div>';
+            box.classList.remove('hidden');
+        }
+
+        function pickHospSuggest(i) {
+            const st = hospSuggestState;
+            if (!st || !st.items[i] || !st.input.isConnected) { hideHospSuggest(); return; }
+            const h = st.items[i];
+            const input = st.input;
+            hideHospSuggest();
+            input.value = h.name;
+            if (input.id === 'hospitalInput') {
+                setHospital(h.name, h.tier);
+            } else if (input.dataset.rf === 'hospital' && runForm) {
+                runForm.data.hospital = h.name;
+                markRunDirty();
+                refreshHospitalChips();
+            }
+        }
+
+        function bindHospitalSearch() {
+            document.addEventListener('input', ev => {
+                const t = ev.target;
+                if (t && t.matches && t.matches('[data-hosp-search]')) showHospSuggest(t);
+            });
+            document.addEventListener('keydown', ev => {
+                const st = hospSuggestState;
+                if (!st || ev.target !== st.input) return;
+                if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+                    ev.preventDefault();
+                    const n = st.items.length;
+                    st.active = ev.key === 'ArrowDown' ? (st.active + 1) % n : (st.active - 1 + n) % n;
+                    const box = hospSuggestBox(st.input);
+                    if (box) box.querySelectorAll('[data-hosp-pick]').forEach((b, i) => b.classList.toggle('bg-blue-50', i === st.active));
+                } else if (ev.key === 'Enter' && st.active >= 0) {
+                    ev.preventDefault();
+                    pickHospSuggest(st.active);
+                } else if (ev.key === 'Escape') {
+                    hideHospSuggest();
+                }
+            });
+            // 滑鼠按下選項時先別讓輸入框失焦（手機則靠下面延後收起）
+            document.addEventListener('mousedown', ev => {
+                if (ev.target.closest && ev.target.closest('[data-hosp-pick]')) ev.preventDefault();
+            });
+            document.addEventListener('click', ev => {
+                const b = ev.target.closest && ev.target.closest('[data-hosp-pick]');
+                if (b) pickHospSuggest(Number(b.dataset.hospPick));
+            });
+            document.addEventListener('focusout', ev => {
+                const st = hospSuggestState;
+                if (!st || ev.target !== st.input) return;
+                setTimeout(() => {
+                    if (hospSuggestState === st && document.activeElement !== st.input) hideHospSuggest();
+                }, 250);
+            });
+            document.addEventListener('change', ev => {
+                const sel = ev.target;
+                if (sel && sel.matches && sel.matches('select[data-hosp-county]')) setHospitalCounty(sel.value, 'manual');
+            });
+        }
+
+        let userLocation = { lat: 22.9935, lng: 120.1965, isRealGPS: false };   // 預設：臺南市中心
 
         const HOSPITAL_TIER_STYLE = {
             RED: { label: '重度級', dotClass: 'bg-red-600', badgeClass: 'bg-red-600 text-white' },
@@ -2556,6 +3045,8 @@
             setInterval(updateLiveClock, 1000);
             bindDelegatedEvents();
             bindRunEvents();
+            bindHospitalSearch();
+            syncHospitalCountyUi();
             removeKey(STORAGE_KEYS.legacyToken);
             setupAppMode();
             updateSyncUI();
@@ -2826,11 +3317,13 @@
                 return;
             }
             const [latStr, lngStr] = coordStr.split(',');
-            userLocation = { lat: parseFloat(latStr), lng: parseFloat(lngStr), isRealGPS: false };
+            userLocation = { lat: parseFloat(latStr), lng: parseFloat(lngStr), isRealGPS: false, preset: true };
             const statusEl = document.getElementById('gpsStatusText');
             if (statusEl) {
                 statusEl.innerHTML = `<i class="fa-solid fa-map-pin text-indigo-600"></i><span class="text-indigo-900">已套用指定賽道基準點計算距離</span>`;
             }
+            const presetCounty = countyByNearestHospital(userLocation.lat, userLocation.lng);
+            if (presetCounty) setHospitalCounty(presetCounty, 'preset');
             renderHospitalQuickButtons();
         }
 
@@ -2851,6 +3344,7 @@
                         statusEl.innerHTML = `<i class="fa-solid fa-circle-check text-emerald-600"></i><span class="text-emerald-800">即時 GPS 定位 (誤差 ${acc}m)</span>`;
                     }
                     renderHospitalQuickButtons();
+                    autoCountyFromLocation(userLocation.lat, userLocation.lng, { lookup: true });
                     if (showFeedback) showToast('已更新您的 GPS 位置並重新排序醫院！', 'success');
                 },
                 () => {
@@ -4066,6 +4560,10 @@
             rememberLastEvent(eventId);
             serverRecords = [];   // 先清空，避免顯示上一個賽事的資料
             records = [];
+            if (hospitalCountySource === 'stored' || hospitalCountySource === 'event') {
+                const evtCounty = countyFromAddress(targetEvt.location || '');
+                if (evtCounty) setHospitalCounty(evtCounty, 'event');
+            }
             rosterMap = {};
             resetRunState();
             lastRunPullAt = 0;
@@ -4397,17 +4895,16 @@
         function renderHospitalQuickButtons() {
             const container = document.getElementById('hospitalQuickButtons');
             if (!container) return;
-            const filtered = currentHospitalTierFilter === 'ALL'
-                ? [...TAINAN_HOSPITALS]
-                : TAINAN_HOSPITALS.filter(h => h.tier === currentHospitalTierFilter);
-            lastSortedHospitals = filtered
-                .map(h => ({ ...h, distanceKm: calcDistanceKm(userLocation.lat, userLocation.lng, h.lat, h.lng) }))
-                .sort((a, b) => a.distanceKm - b.distanceKm);
+            lastSortedHospitals = countyHospitalsSorted(currentHospitalTierFilter);
             const load = computeHospitalLoad(records);
+            if (!lastSortedHospitals.length) {
+                container.innerHTML = `<p class="text-xs font-bold text-slate-500 px-1 py-2">${escapeHtml(hospitalCounty)}沒有這個等級的急救責任醫院，可切換縣市或在下面搜尋。</p>`;
+                return;
+            }
 
             const buttonsHtml = lastSortedHospitals.map((h, idx) => {
                 const style = HOSPITAL_TIER_STYLE[h.tier];
-                const distStr = h.distanceKm < 1 ? `${Math.round(h.distanceKm * 1000)}m` : `${h.distanceKm.toFixed(1)}km`;
+                const distStr = h.distanceKm === null ? '' : (h.distanceKm < 1 ? `${Math.round(h.distanceKm * 1000)}m` : `${h.distanceKm.toFixed(1)}km`);
                 const title = h.fullName + (h.note ? `（${h.note}）` : '');
                 const hl = load.get(h.name);
                 return `
@@ -4418,7 +4915,7 @@
                             <span class="truncate font-black text-slate-900">${escapeHtml(h.name)}</span>
                         </span>
                         <span class="flex flex-wrap items-center gap-1 text-[10px] font-black text-slate-600">
-                            <span class="text-[11px] font-bold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">${distStr}</span>
+                            ${distStr ? `<span class="text-[11px] font-bold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">${distStr}</span>` : ''}
                             ${hl ? `<span>已分配 ${hl.total}</span>${triageCountsHtml(hl)}` : ''}
                         </span>
                     </button>
@@ -4438,8 +4935,7 @@
         function canonicalHospital(name) {
             const clean = String(name || '').trim();
             if (!clean) return null;
-            const found = TAINAN_HOSPITALS.find(h => clean === h.name || clean === h.fullName) ||
-                TAINAN_HOSPITALS.find(h => clean.includes(h.name) || clean.includes(h.fullName));
+            const found = findHospital(clean);
             return found ? { key: found.name, tier: found.tier } : { key: clean, tier: '' };
         }
 
@@ -4522,8 +5018,7 @@
         function lookupHospitalTier(hospitalName) {
             const clean = String(hospitalName || '').trim();
             if (!clean) return '';
-            const found = TAINAN_HOSPITALS.find(h => clean === h.name || clean === h.fullName) ||
-                TAINAN_HOSPITALS.find(h => clean.includes(h.name) || clean.includes(h.fullName));
+            const found = findHospital(clean);
             return found ? found.tier : '';
         }
 
@@ -6089,8 +6584,289 @@
                 const nt = [v.gcsE, v.gcsV, v.gcsM].includes('NT');
                 return `<span class="text-slate-600">GCS：${escapeHtml(gcsText(v))}${nt ? '（有無法評估項目，不計總分）' : '（還沒選完）'}</span>`;
             }
-            const cls = t <= 8 ? 'text-red-700' : (t <= 12 ? 'text-amber-700' : 'text-emerald-700');
-            return `<span class="${cls}">GCS 總分 ${t} 分（E${escapeHtml(v.gcsE)} V${escapeHtml(v.gcsV)} M${escapeHtml(v.gcsM)}）${t <= 8 ? '・8 分以下注意呼吸道' : ''}</span>`;
+            const cls = t <= 8 ? 'text-red-700' : (t <= 14 ? 'text-amber-700' : 'text-emerald-700');
+            return `<span class="${cls}">GCS 總分 ${t} 分（E${escapeHtml(v.gcsE)} V${escapeHtml(v.gcsV)} M${escapeHtml(v.gcsM)}）${t <= 8 ? '・8 分以下注意呼吸道' : (t < 15 ? '・低於正常（15 分）' : '')}</span>`;
+        }
+
+        // ---------- 生命徵象異常提示 ----------
+        // 12 歲以上（或沒填年齡）用成人標準；紅色「危急」大致採 NEWS2 早期預警的最高分區間。
+        // 12 歲以下的心跳、呼吸、血壓改用美國心臟協會 PALS 2020 的年齡參考值與低血壓定義。
+        // 只是提示，不會擋住存檔。要調整門檻改這一段就好。
+        const VITAL_FIELDS = ['resp', 'pulse', 'sbp', 'dbp', 'spo2', 'temp', 'glucose'];
+        const VITAL_NAMES = { resp: '呼吸', pulse: '脈搏', sbp: '收縮壓', dbp: '舒張壓', spo2: 'SpO2', temp: '體溫', glucose: '血糖' };
+        const VITAL_UNITS = { resp: ' 次/分', pulse: ' 次/分', sbp: ' mmHg', dbp: ' mmHg', spo2: '%', temp: '℃', glucose: ' mg/dL' };
+        const VITAL_ADULT = { resp: [12, 20], pulse: [60, 100], sbp: [100, 139], dbp: [60, 89] };
+        // max：年齡（歲）小於這個值就套用這一列
+        const VITAL_PEDS = [
+            { max: 28 / 365, name: '新生兒', resp: [30, 53], pulse: [100, 205], sbp: [67, 84], dbp: [35, 53] },
+            { max: 1, name: '1 歲以下', resp: [30, 53], pulse: [100, 190], sbp: [72, 104], dbp: [37, 56] },
+            { max: 3, name: '1–2 歲', resp: [22, 37], pulse: [98, 140], sbp: [86, 106], dbp: [42, 63] },
+            { max: 6, name: '3–5 歲', resp: [20, 28], pulse: [80, 120], sbp: [89, 112], dbp: [46, 72] },
+            { max: 10, name: '6–9 歲', resp: [18, 25], pulse: [75, 118], sbp: [97, 115], dbp: [57, 76] },
+            { max: 12, name: '10–11 歲', resp: [18, 25], pulse: [75, 118], sbp: [102, 120], dbp: [61, 80] }
+        ];
+
+        function vitalToAscii(s) {
+            return String(s == null ? '' : s).replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/[．。]/g, '.');
+        }
+
+        /** 年齡換算成「歲」；沒填或看不懂回傳 null。 */
+        function vitalAgeYears(d) {
+            const m = vitalToAscii(d && d.age).match(/\d+(\.\d+)?/);
+            if (!m) return null;
+            const n = parseFloat(m[0]);
+            const unit = (d && d.ageUnit) || '歲';
+            return unit === '月' ? n / 12 : (unit === '天' ? n / 365 : n);
+        }
+
+        function vitalParse(raw) {
+            let s = vitalToAscii(raw).trim();
+            if (!s) return { empty: true };
+            s = s.replace(/\s+/g, '').replace(/(mmhg|mg\/dl|bpm|次\/分|次|\/分|%|％|℃|°c|°)$/i, '');
+            if (/^\d+(\.\d+)?$/.test(s)) return { n: parseFloat(s), s };
+            if (/^(hi|high)$/i.test(s)) return { hi: true };
+            if (/^(lo|low)$/i.test(s)) return { lo: true };
+            return /\d/.test(s) ? { bad: true } : { text: true };
+        }
+
+        function vitalPedBand(ageY) {
+            return ageY !== null && ageY < 12 ? VITAL_PEDS.find(b => ageY < b.max) : null;
+        }
+
+        /** 兒童低血壓（收縮壓低於此值），PALS 定義。 */
+        function vitalHypotension(ageY) {
+            if (ageY === null || ageY >= 10) return 90;
+            if (ageY < 28 / 365) return 60;
+            if (ageY < 1) return 70;
+            return 70 + 2 * Math.floor(ageY);
+        }
+
+        /**
+         * 單一欄位的判斷。回傳 null（空白、正常或文字）或
+         * { level: 'warn' 偏離參考值 | 'crit' 危急 | 'check' 可能打錯, label, range }
+         */
+        function vitalCheck(f, raw, ageY, row) {
+            const p = vitalParse(raw);
+            if (p.empty || p.text) return null;
+            if (p.bad) return { level: 'check', label: '看不懂這個數值，請只填數字' };
+            if (p.hi || p.lo) {
+                if (f === 'glucose') return { level: 'crit', label: p.hi ? '血糖機顯示 HI，過高' : '血糖機顯示 LO，過低' };
+                return { level: 'check', label: '請填數字' };
+            }
+            const v = p.n;
+            const band = vitalPedBand(ageY);
+            const ref = band ? band[f] : VITAL_ADULT[f];
+            const range = ref ? `${!band && ageY === null ? '成人' : ''}參考值 ${ref[0]}~${ref[1]}` : '';
+            const out = (level, label, rng) => ({ level, label, range: rng === undefined ? range : rng });
+            const lowHigh = (lowWord, highWord) => (v < ref[0] ? lowWord : highWord);
+            if (f === 'resp' || f === 'pulse') {
+                if (v > (f === 'resp' ? 80 : 300)) return out('check', '數值不太可能，請確認', '');
+                if (v === 0) return out('crit', f === 'resp' ? '沒有呼吸' : '沒有脈搏', '');
+                const crit = band
+                    ? (f === 'resp' ? (v < 10 || v > 60) : (v < 60 || v >= (ageY < 1 ? 220 : 180)))
+                    : (f === 'resp' ? (v <= 8 || v >= 25) : (v <= 40 || v >= 131));
+                if (crit) return out('crit', lowHigh('過慢', '過快'));
+                if (v < ref[0] || v > ref[1]) return out('warn', lowHigh('偏慢', '偏快'));
+                return null;
+            }
+            if (f === 'sbp') {
+                if (v > 300 || (v > 0 && v < 20)) return out('check', '數值不太可能，請確認', '');
+                if (v === 0) return out('crit', '量不到血壓', '');
+                const hypo = vitalHypotension(ageY);
+                if (v < hypo) return out('crit', '過低，低血壓');
+                if (v >= 180) return out('crit', '過高');
+                if (band ? v < ref[0] : v < 100) return out('warn', '偏低');
+                if (band ? v > ref[1] : v >= 140) return out('warn', '偏高');
+                return null;
+            }
+            if (f === 'dbp') {
+                const s = vitalParse(row && row.sbp);
+                if (v > 200 || v === 0) return out('check', '數值不太可能，請確認', '');
+                if (s.n > 0 && v >= s.n) return out('check', '比收縮壓還高，請確認是否填反', '');
+                if (v >= 120) return out('crit', '過高');
+                if (v < ref[0] || v > ref[1]) return out('warn', lowHigh('偏低', '偏高'));
+                return null;
+            }
+            if (f === 'spo2') {
+                if (v > 100) return out('check', '不會超過 100%，請確認', '');
+                if (v === 0) return out('check', '數值為 0，請確認', '');
+                if (v <= 91) return out('crit', '過低', '參考值 95~100');
+                if (v < 95) return out('warn', '偏低', '參考值 95~100');
+                return null;
+            }
+            if (f === 'temp') {
+                if (v >= 300 && v <= 450) return out('check', `請確認，是不是 ${(v / 10).toFixed(1)}℃？`, '');
+                if (v >= 86 && v <= 113) return out('check', '看起來像華氏，請改填攝氏', '');
+                if (v > 45 || v < 25) return out('check', '數值不太可能，請確認', '');
+                if (v <= 35) return out('crit', '過低，注意失溫', '參考值 36.0~37.9');
+                if (v >= 40) return out('crit', '過高，注意熱中暑', '參考值 36.0~37.9');
+                if (v < 36) return out('warn', '偏低', '參考值 36.0~37.9');
+                if (v >= 38) return out('warn', '發燒', '參考值 36.0~37.9');
+                return null;
+            }
+            if (f === 'glucose') {
+                if (v > 1500 || v === 0) return out('check', '數值不太可能，請確認', '');
+                if (v < 60) return out('crit', '過低，低血糖', '參考值 70~199');
+                if (v >= 300) return out('crit', '過高', '參考值 70~199');
+                if (v < 70) return out('warn', '偏低', '參考值 70~199');
+                if (v >= 200) return out('warn', '偏高', '參考值 70~199');
+                return null;
+            }
+            return null;
+        }
+
+        function vitalFlags(v, ageY) {
+            if (!v) return [];
+            const out = [];
+            VITAL_FIELDS.forEach(f => {
+                const r = vitalCheck(f, v[f], ageY, v);
+                if (r) out.push(Object.assign({ f, raw: String(v[f]).trim() }, r));
+            });
+            return out;
+        }
+
+        /** 「脈搏 132 次/分：過快（參考值 60–100）」 */
+        function vitalFlagText(x) {
+            const p = vitalParse(x.raw);
+            const shown = p.n !== undefined ? p.s + VITAL_UNITS[x.f] : x.raw;
+            return `${VITAL_NAMES[x.f]} ${shown}：${x.label}${x.range ? `（${x.range}）` : ''}`;
+        }
+
+        /** 輸入框底下的小字：有參考值就只寫參考值；沒有（例如可能打錯）就寫要確認什麼。 */
+        function vitalHintText(r) {
+            return r ? (r.range || r.label) : '';
+        }
+
+        function vitalHintCls() {
+            return 'block mt-0.5 text-[11px] font-bold leading-tight text-red-600 empty:hidden';
+        }
+
+        /** 只更新顏色與說明，不重畫整個表單（輸入中不會跳掉）。 */
+        function refreshVitalFlags() {
+            if (!runForm) return;
+            const rows = runForm.data.vitals || [];
+            const ageY = vitalAgeYears(runForm.data);
+            rows.forEach((v, i) => {
+                VITAL_FIELDS.forEach(f => {
+                    const el = document.querySelector(`#runFormBody [data-row="vitals"][data-i="${i}"][data-f="${f}"]`);
+                    if (!el) return;
+                    const r = vitalCheck(f, v[f], ageY, v);
+                    el.title = r ? vitalFlagText(Object.assign({ f, raw: String(v[f]).trim() }, r)) : '';
+                    const hint = document.querySelector(`#runFormBody [data-vital-hint="${i}-${f}"]`);
+                    if (hint) {
+                        hint.textContent = vitalHintText(r);
+                        hint.dataset.level = r ? r.level : '';
+                    }
+                });
+            });
+            if (typeof refreshTxHints === 'function') refreshTxHints();
+        }
+
+        // ---------- 依生命徵象建議處置（只提示，不自動勾；規則改這一段） ----------
+        const TX_KEYS = ['txAirway', 'o2Device', 'txTrauma', 'txCpr', 'txMeds', 'txOther'];
+
+        /** 最後一筆有填東西的生命徵象（代表目前狀況）。 */
+        function latestVitalRow(d) {
+            const rows = (d && d.vitals) || [];
+            for (let i = rows.length - 1; i >= 0; i--) {
+                const v = rows[i];
+                if (v && ['avpu', 'gcsE', 'gcsV', 'gcsM'].concat(VITAL_FIELDS).some(k => String(v[k] || '').trim())) return v;
+            }
+            return null;
+        }
+
+        /** 回傳 { row, list: [{ level: 'crit'|'warn', text, chips: [[欄位, 選項], ...] }] } */
+        function txSuggestions(d) {
+            const v = latestVitalRow(d);
+            if (!v) return { row: null, list: [] };
+            const ageY = vitalAgeYears(d);
+            const chk = f => vitalCheck(f, v[f], ageY, v);
+            const num = f => vitalParse(v[f]).n;
+            const gcs = gcsTotal(v);
+            const avpu = v.avpu || '';
+            const trauma = d.category === '創傷' || d.neckInjury === '疑似頸椎受傷';
+            const unconscious = avpu === '痛' || avpu === '否' || (gcs !== null && gcs <= 8);
+            const altered = unconscious || avpu === '聲' || (gcs !== null && gcs < 15);
+            const list = [];
+            const add = (level, text, chips) => list.push({ level, text, chips: chips || [] });
+            const pulse = num('pulse');
+            const resp = num('resp');
+            if (pulse === 0) add('crit', '摸不到脈搏：立即 CPR，盡快貼上 AED', [['txCpr', 'CPR']]);
+            if (resp === 0 && pulse !== 0) add('crit', '沒有呼吸：打開呼吸道，用袋瓣罩甦醒球通氣；摸不到脈搏就開始 CPR', [['o2Device', '袋瓣罩甦醒球'], ['txAirway', '口咽呼吸道']]);
+            // 依 A 呼吸道 → B 呼吸 → C 循環 → D 意識／血糖 → E 體溫 的順序
+            if (unconscious) {
+                add('crit', trauma
+                    ? '意識不清：用推下顎法打開呼吸道並固定頸椎，必要時口咽呼吸道、抽吸'
+                    : '意識不清：維持呼吸道（必要時口咽／鼻咽呼吸道、抽吸），沒有頸椎疑慮可側躺復甦姿勢',
+                [['txAirway', '口咽呼吸道'], ['txAirway', '鼻咽呼吸道'], ['txAirway', '抽吸']]);
+            }
+            const r = chk('resp');
+            if (resp > 0 && r && r.level === 'crit' && r.label === '過慢') add('crit', '呼吸過慢：用袋瓣罩甦醒球輔助呼吸', [['o2Device', '袋瓣罩甦醒球']]);
+            const s = chk('spo2');
+            if (s && s.level === 'crit') add('crit', 'SpO2 過低：給高濃度氧氣（非再呼吸型面罩 10–15 L/min），目標 94–98%', [['o2Device', '非再呼吸型面罩']]);
+            else if (s && s.level === 'warn') add('warn', 'SpO2 偏低：給氧（鼻管或面罩），目標 94–98%', [['o2Device', '鼻管'], ['o2Device', '面罩']]);
+            const b = chk('sbp');
+            if (b && b.level === 'crit' && /過低|量不到/.test(b.label)) {
+                add('crit', '疑似休克：平躺、保暖、控制出血，儘速送醫', trauma ? [['txOther', '保暖'], ['txTrauma', '包紮止血']] : [['txOther', '保暖']]);
+            }
+            const g = chk('glucose');
+            if (altered && !String(v.glucose || '').trim()) add('warn', '意識改變：記得測量血糖', [['txOther', '測量血糖']]);
+            if (g && /過低|偏低/.test(g.label)) {
+                if (altered) add('crit', '低血糖且意識改變：不可經口餵食，側躺保護呼吸道，儘速送醫');
+                else add(g.level, '低血糖：意識清楚、能吞嚥才給口服葡萄糖，15 分鐘後再測', [['txMeds', '口服葡萄糖']]);
+            }
+            const t = chk('temp');
+            if (t && t.level === 'crit' && /過高/.test(t.label)) add('crit', '疑似熱中暑：立即降溫（移到陰涼處、脫去多餘衣物、冰敷頸部腋下鼠蹊、灑水搧風），邊降溫邊送醫', [['txOther', '冰敷']]);
+            else if (t && t.label === '發燒') add('warn', '體溫偏高：移到陰涼處、冰敷；意識清楚才補充水分', [['txOther', '冰敷']]);
+            else if (t && /過低|偏低/.test(t.label)) add(t.level, '體溫偏低：移除濕衣物、蓋毯子保暖', [['txOther', '保暖']]);
+            const anyCrit = unconscious || VITAL_FIELDS.some(f => { const x = chk(f); return x && x.level === 'crit'; });
+            if (anyCrit && !list.some(x => /送醫/.test(x.text))) add('warn', '有危急值：持續監測生命徵象，儘速送醫，必要時聯絡醫療指導');
+            return { row: v, list };
+        }
+
+        function txDone(s) {
+            return s.chips.some(([k, val]) => isChipOn(k, val, k !== 'o2Device'));
+        }
+
+        function txHintsHtml() {
+            if (!runForm) return '';
+            const { row, list } = txSuggestions(runForm.data);
+            if (!list.length) return '';
+            const when = [row.label, row.time ? toTimeInputValue(row.time) : ''].filter(Boolean).join(' ');
+            const urgent = list.some(s => s.level === 'crit' && !txDone(s));
+            return `<div class="rounded-xl border ${urgent ? 'border-red-300 bg-red-50' : 'border-amber-300 bg-amber-50'} px-3 py-2 space-y-1.5">
+                <div class="text-xs font-black text-slate-800"><i class="fa-solid fa-lightbulb text-amber-500 mr-1"></i>依生命徵象建議處置${when ? `（${escapeHtml(when)}）` : ''}</div>
+                ${list.map(s => {
+                    const done = txDone(s);
+                    const badge = done ? 'bg-emerald-600 text-white' : (s.level === 'crit' ? 'bg-red-600 text-white' : 'bg-amber-400 text-slate-950');
+                    return `<div data-tx-hint class="flex items-start gap-1.5 text-xs font-bold leading-snug ${done ? 'text-slate-500' : (s.level === 'crit' ? 'text-red-800' : 'text-amber-900')}">
+                        <span class="shrink-0 mt-px px-1.5 rounded text-[10px] font-black ${badge}">${done ? '已處置' : (s.level === 'crit' ? '優先' : '建議')}</span><span>${escapeHtml(s.text)}</span></div>`;
+                }).join('')}
+                <div class="text-[10px] font-bold text-slate-500">只是提示，請依現場評估與醫療指導；虛線框是對應的處置按鈕，做了再自己勾。</div>
+            </div>`;
+        }
+
+        /** 更新建議框與按鈕虛線框（表單畫面、點按鈕、生命徵象變動時呼叫）。 */
+        function refreshTxHints() {
+            if (!runForm) return;
+            const box = document.getElementById('runTxHints');
+            if (box) box.innerHTML = txHintsHtml();
+            const want = new Set();
+            txSuggestions(runForm.data).list.forEach(s => {
+                if (!txDone(s)) s.chips.forEach(([k, val]) => want.add(k + '|' + val));
+            });
+            document.querySelectorAll('#runFormBody [data-rm], #runFormBody [data-rc]').forEach(btn => {
+                const k = btn.dataset.rm || btn.dataset.rc;
+                if (TX_KEYS.includes(k)) btn.classList.toggle('tx-suggest', want.has(k + '|' + btn.dataset.v));
+            });
+        }
+
+        let vitalFlagTimer = null;
+        /** 打字時停一下才判斷（避免打到一半就跳紅字）；離開欄位或清空時馬上判斷。 */
+        function scheduleVitalFlags(now) {
+            clearTimeout(vitalFlagTimer);
+            if (now) refreshVitalFlags();
+            else vitalFlagTimer = setTimeout(refreshVitalFlags, 800);
         }
 
         /** 「救護人員 2 位、拒絕送醫」 */
@@ -6860,14 +7636,21 @@
 
         function renderVitalRows() {
             const rows = runForm.data.vitals || [];
+            const ageY = vitalAgeYears(runForm.data);
+            const vchk = (i, f) => vitalCheck(f, rows[i][f], ageY, rows[i]);
             const gcs = f => [['', '—']].concat(GCS_OPTS[f]);
             const sel = (i, f, options, label) => `<label class="block"><span class="block text-[11px] font-bold text-slate-500 mb-0.5">${label}</span>
                 <select data-row="vitals" data-i="${i}" data-f="${f}" class="${RUN_INPUT_CLS} px-1.5">${options.map(o => {
                     const [ov, ol] = Array.isArray(o) ? o : [o, o];
                     return `<option value="${escapeHtml(ov)}" ${String(rows[i][f] || '') === ov ? 'selected' : ''}>${escapeHtml(ol)}</option>`;
                 }).join('')}</select></label>`;
-            const num = (i, f, label, ph) => `<label class="block"><span class="block text-[11px] font-bold text-slate-500 mb-0.5">${label}</span>
-                <input type="text" inputmode="decimal" data-row="vitals" data-i="${i}" data-f="${f}" value="${escapeHtml(rows[i][f] || '')}" placeholder="${ph || ''}" class="${RUN_INPUT_CLS} px-2"></label>`;
+            const num = (i, f, label, ph) => {
+                const r = vchk(i, f);
+                const title = r ? vitalFlagText(Object.assign({ f, raw: String(rows[i][f]).trim() }, r)) : '';
+                return `<label class="block"><span class="block text-[11px] font-bold text-slate-500 mb-0.5">${label}</span>
+                <input type="text" inputmode="decimal" data-row="vitals" data-i="${i}" data-f="${f}" value="${escapeHtml(rows[i][f] || '')}" placeholder="${ph || ''}" title="${escapeHtml(title)}" class="${RUN_INPUT_CLS} px-2">
+                <span data-vital-hint="${i}-${f}" data-level="${r ? r.level : ''}" class="${vitalHintCls()}">${escapeHtml(vitalHintText(r))}</span></label>`;
+            };
             return rows.map((v, i) => `
                 <div class="border border-slate-200 rounded-xl p-2.5 space-y-2 bg-slate-50/60">
                     <div class="flex items-center gap-2">
@@ -6884,11 +7667,11 @@
                     </div>
                     <div class="grid grid-cols-3 gap-1.5">${sel(i, 'gcsE', gcs('gcsE'), 'GCS E 睜眼')}${sel(i, 'gcsV', gcs('gcsV'), 'GCS V 語言')}${sel(i, 'gcsM', gcs('gcsM'), 'GCS M 運動')}</div>
                     <div data-gcs-total="${i}" class="text-[11px] font-black -mt-1">${gcsTotalHtml(v)}</div>
-                    <div class="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                    <div class="grid grid-cols-3 sm:grid-cols-6 gap-1.5 items-start">
                         ${num(i, 'resp', '呼吸 次/分')}${num(i, 'pulse', '脈搏 次/分')}${num(i, 'sbp', '收縮壓')}${num(i, 'dbp', '舒張壓')}
                         ${sel(i, 'pulseSite', RUN_OPTS.pulseSite, '摸得到')}${num(i, 'spo2', 'SpO2 %')}
                     </div>
-                    <div class="grid grid-cols-2 gap-1.5">${num(i, 'temp', '體溫 ℃')}${num(i, 'glucose', '血糖 mg/dL')}</div>
+                    <div class="grid grid-cols-2 gap-1.5 items-start">${num(i, 'temp', '體溫 ℃')}${num(i, 'glucose', '血糖 mg/dL')}</div>
                 </div>`).join('') +
                 `<button type="button" data-row-add="vitals" class="w-full py-2 rounded-xl border-2 border-dashed border-slate-300 text-slate-600 text-xs font-black hover:bg-slate-50"><i class="fa-solid fa-plus mr-1"></i>新增一次量測</button>`;
         }
@@ -6949,9 +7732,7 @@
         }
 
         function nearestHospitalsForRun() {
-            return TAINAN_HOSPITALS
-                .map(h => ({ name: h.name, tier: h.tier, d: calcDistanceKm(userLocation.lat, userLocation.lng, h.lat, h.lng) }))
-                .sort((a, b) => a.d - b.d);
+            return countyHospitalsSorted('ALL').map(h => ({ name: h.name, tier: h.tier, d: h.distanceKm }));
         }
 
         /** 送往醫院的按鈕：依距離排序（有按「目前位置」就以事故地點計算）。 */
@@ -6997,6 +7778,7 @@
         function refreshRunHospitalList() {
             const el = document.getElementById('runHospChips');
             if (el && runForm) el.innerHTML = renderRunHospitalChips();
+            syncHospitalCountyUi();
         }
 
         let runGpsBusy = false;
@@ -7043,6 +7825,7 @@
                 userLocation = { lat, lng, isRealGPS: true };
                 renderHospitalQuickButtons();
                 refreshRunHospitalList();
+                autoCountyFromLocation(lat, lng);
 
                 let place = '';
                 let note = '';
@@ -7060,6 +7843,7 @@
                 } else {
                     note = '目前離線，先記座標，地址可之後補上';
                 }
+                if (place) autoCountyFromLocation(lat, lng, { address: place });
                 if (!runForm || runForm.id !== formId) return;
 
                 const text = place || `GPS ${lat.toFixed(5)}, ${lng.toFixed(5)}`;
@@ -7209,6 +7993,7 @@
                 </details>`;
 
             const treatment = `
+                <div id="runTxHints" class="empty:hidden">${txHintsHtml()}</div>
                 ${rfGroup('呼吸道處置', rfChips('txAirway', RUN_OPTS.txAirway, { multi: true }))}
                 <div data-show-if="txAirway~聲門上呼吸道">${rfInput('sgaSize', 'SGA 尺寸')}</div>
                 <div class="grid grid-cols-12 gap-2.5 items-end">
@@ -7239,9 +8024,19 @@
                 ${rfGroup('結果', rfChips('outcome', RUN_OPTS.outcome, { tone: 'red' }))}
                 <div data-show-if="outcome=送醫" class="space-y-3">
                     <div>
-                        <span class="${RUN_LABEL_CLS}">送往醫院（依距離排序，圓點顏色＝醫院急救責任等級）</span>
+                        <div class="flex flex-wrap items-center justify-between gap-1.5 mb-1">
+                            <span class="${RUN_LABEL_CLS} mb-0">送往醫院</span>
+                            <label class="inline-flex items-center gap-1 text-[11px] font-bold text-slate-500">
+                                <span data-hosp-county-note>${escapeHtml(hospitalCountySourceText())}</span>
+                                <select data-hosp-county aria-label="醫院縣市" class="px-2 py-1 bg-white border border-slate-300 rounded-lg text-xs font-black text-slate-800">${hospitalCountyOptionsHtml()}</select>
+                            </label>
+                        </div>
+                        <p data-hosp-county-desc class="text-[11px] font-bold text-slate-500 mb-1">${escapeHtml(hospitalCountyDescText())}</p>
                         <div id="runHospChips" class="mb-1.5">${renderRunHospitalChips()}</div>
-                        <input type="text" data-rf="hospital" value="${escapeHtml(d.hospital || '')}" placeholder="或直接輸入醫院名稱" class="${RUN_INPUT_CLS}">
+                        <div class="relative">
+                            <input type="text" data-rf="hospital" data-hosp-search="run" autocomplete="off" value="${escapeHtml(d.hospital || '')}" placeholder="搜尋醫院：打關鍵字（例如 林口長庚、高榮）；找不到就直接打完整名稱" class="${RUN_INPUT_CLS}">
+                            <div data-hosp-suggest class="hidden absolute z-30 left-0 right-0 top-full mt-1 bg-white border border-slate-300 rounded-xl shadow-lg max-h-72 overflow-y-auto"></div>
+                        </div>
                     </div>
                     ${rfGroup('送醫原則', rfChips('hospitalReason', RUN_OPTS.hospitalReason))}
                     ${rfGroup('後送方式', rfChips('transportBy', RUN_OPTS.transportBy))}
@@ -7319,6 +8114,7 @@
                 }
                 el.classList.toggle('hidden', !show);
             });
+            refreshTxHints();
         }
 
         function refreshRunChips(key) {
@@ -7414,6 +8210,7 @@
                 markRunDirty();
                 if (t.dataset.rf === 'bibNumber') runRosterAutofill(t.value.trim());
                 if (t.dataset.rf === 'hospital') refreshHospitalChips();
+                if (t.dataset.rf === 'age') scheduleVitalFlags(ev.type === 'change');
                 if (['caseNo', 'patientName', 'bibNumber'].includes(t.dataset.rf)) updateRunFormTitle();
                 if (['patientName', 'contactPerson', 'contactRelation', 'contactPhone'].includes(t.dataset.rf)) {
                     ['refusal', 'confirm'].forEach(k => {
@@ -7428,9 +8225,11 @@
                     rows[i][t.dataset.f] = t.value;
                     markRunDirty();
                     if (t.dataset.row === 'crew') syncCrewLevel(rows[i], i, t.dataset.f);
+                    if (t.dataset.row === 'vitals' && VITAL_FIELDS.includes(t.dataset.f)) scheduleVitalFlags(ev.type === 'change' || !String(t.value).trim());
                     if (t.dataset.row === 'vitals' && /^gcs/.test(t.dataset.f || '')) {
                         const box = document.querySelector(`#runFormBody [data-gcs-total="${i}"]`);
                         if (box) box.innerHTML = gcsTotalHtml(rows[i]);
+                        refreshTxHints();
                     }
                 }
             }
@@ -7460,6 +8259,7 @@
                     refreshRunChips('mainCause');
                 }
                 refreshRunChips(key);
+                if (key === 'ageUnit') scheduleVitalFlags(true);
                 applyRunShowIf();
                 markRunDirty();
                 return;
@@ -8617,6 +9417,7 @@
             body.addEventListener('input', onRunFormInput);
             body.addEventListener('change', onRunFormInput);
             body.addEventListener('click', onRunFormClick);
+            body.addEventListener('click', () => refreshTxHints());
             document.getElementById('runFormNotice').addEventListener('click', ev => {
                 if (ev.target.closest('[data-run-use-server]')) useServerValuesForConflict();
             });
