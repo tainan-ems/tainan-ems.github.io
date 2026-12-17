@@ -6762,6 +6762,240 @@
             if (typeof refreshTxHints === 'function') refreshTxHints();
         }
 
+        // ---------- OHCA 急救處置（處置區最上面的紅框；資料存在 ohca.cprStart、ohca.log） ----------
+        const OHCA_CAUSE = '到院前心肺功能停止';
+        const OHCA_LOG_MAX = 30;   // 雲端每個清單最多存 30 筆
+        const OHCA_DRUGS = ['Epinephrine', 'Amiodarone'];
+        const OHCA_LOG_KINDS = {
+            shock: { label: '電擊', icon: 'fa-bolt', ph: '能量或心律（選填），如 200J、VF' },
+            drug: { label: '其他藥物', icon: 'fa-syringe', ph: '劑量與途徑，如 1 mg IV' },
+            airway: { label: '高級呼吸道', icon: 'fa-lungs', types: ['聲門上呼吸道', '氣管內管'], ph: '尺寸，如 i-gel 4 號' },
+            access: { label: '給藥路徑', icon: 'fa-droplet', types: ['IV', 'IO'], ph: '部位與管徑，如 左前臂 20G' },
+            note: { label: '其他', icon: 'fa-pen', ph: '說明，如 心律 PEA、換手壓胸' }
+        };
+        // 快速紀錄按鈕：[種類, 藥名, 按鈕文字]
+        const OHCA_QUICK = [
+            ['shock', '', '電擊'], ['drug', 'Epinephrine', 'Epinephrine'], ['drug', 'Amiodarone', 'Amiodarone'], ['drug', '', '其他藥物'],
+            ['airway', '', '高級呼吸道'], ['access', '', 'IV／IO'], ['rosc', '', 'ROSC'], ['note', '', '其他']
+        ];
+        const OHCA_IN_CLS = 'px-2 py-1.5 bg-white border border-slate-300 focus:border-slate-700 focus:outline-none rounded-lg font-bold text-sm text-slate-900 min-w-0';
+
+        function isOhcaRun(d) {
+            return !!d && d.mainCause === OHCA_CAUSE;
+        }
+
+        /** 唯讀：目前的急救紀錄（只取物件）。 */
+        function ohcaLog(d) {
+            const o = d && d.ohca;
+            return o && typeof o === 'object' && Array.isArray(o.log) ? o.log.filter(x => x && typeof x === 'object' && !Array.isArray(x)) : [];
+        }
+
+        /** 要修改時用：確保 d.ohca.log 是陣列，並清掉不是物件的項目（畫面上的編號才會對得上）。 */
+        function ohcaLogRef(d) {
+            if (!d.ohca || typeof d.ohca !== 'object' || Array.isArray(d.ohca)) d.ohca = {};
+            const cur = Array.isArray(d.ohca.log) ? d.ohca.log : [];
+            if (!Array.isArray(d.ohca.log) || cur.some(x => !x || typeof x !== 'object' || Array.isArray(x))) {
+                d.ohca.log = cur.filter(x => x && typeof x === 'object' && !Array.isArray(x));
+            }
+            return d.ohca.log;
+        }
+
+        /** 每一筆的名稱：電擊 第 2 次、Epinephrine 第 1 劑…（依清單順序編號） */
+        function ohcaLogLabels(log) {
+            const n = {};
+            const next = k => (n[k] = (n[k] || 0) + 1);
+            return log.map(x => {
+                const kind = OHCA_LOG_KINDS[x.kind] ? x.kind : 'note';
+                if (kind === 'shock') return `電擊 第 ${next('shock')} 次`;
+                if (kind === 'drug') {
+                    const name = String(x.name || '').trim();
+                    return name ? `${name} 第 ${next('drug:' + name)} 劑` : '其他藥物';
+                }
+                return OHCA_LOG_KINDS[kind].label;
+            });
+        }
+
+        /** 列印與匯出用：依時間排好的急救紀錄（含 CPR 開始與 ROSC），每筆一行文字。 */
+        function ohcaTimeline(d) {
+            const o = (d && d.ohca && typeof d.ohca === 'object') ? d.ohca : {};
+            const hhmm = v => toTimeInputValue(v);
+            const byTime = (a, b) => {
+                if (a.time && b.time && a.time !== b.time) return a.time < b.time ? -1 : 1;
+                if (!a.time !== !b.time) return a.time ? -1 : 1;
+                return (a.p - b.p) || (a.i - b.i);
+            };
+            const sorted = ohcaLog(d).map((x, i) => ({ x, i, p: 1, time: hhmm(x.time) })).sort(byTime).map(a => a.x);
+            const labels = ohcaLogLabels(sorted);
+            const items = sorted.map((x, i) => ({
+                time: hhmm(x.time), p: 1, i,
+                text: [labels[i], x.type, x.detail].map(s => String(s || '').trim()).filter(Boolean).join(' ')
+            }));
+            if (hhmm(o.cprStart)) items.push({ time: hhmm(o.cprStart), p: 0, i: -1, text: 'CPR 開始' });
+            if (o.rosc === '有') items.push({ time: hhmm(o.roscTime), p: 2, i: 1e6, text: 'ROSC' });
+            return items.sort(byTime).map(it => `${it.time || '--:--'} ${it.text}`);
+        }
+
+        function renderOhcaQuickButtons() {
+            return OHCA_QUICK.map(([kind, name, label]) => {
+                const tone = kind === 'shock' ? 'bg-amber-400 hover:bg-amber-300 border-amber-500 text-slate-950'
+                    : kind === 'rosc' ? 'bg-emerald-600 hover:bg-emerald-700 border-emerald-700 text-white'
+                    : 'bg-white hover:bg-red-50 border-red-300 text-red-900';
+                const icon = kind === 'rosc' ? 'fa-heart-circle-check' : OHCA_LOG_KINDS[kind].icon;
+                return `<button type="button" data-ohca-add="${kind}" data-name="${escapeHtml(name)}" class="touch-target px-1.5 py-2 rounded-lg border-2 text-xs font-black leading-tight ${tone}"><i class="fa-solid ${icon} mr-1"></i>${escapeHtml(label)}</button>`;
+            }).join('');
+        }
+
+        function renderOhcaLogRows() {
+            if (!runForm) return '';
+            const log = ohcaLogRef(runForm.data);
+            if (!log.length) return '<p class="text-[11px] font-bold text-slate-500">還沒有紀錄。按上面的按鈕，就會記下當下的時間。</p>';
+            const labels = ohcaLogLabels(log);
+            const rows = log.map((x, i) => {
+                const kind = OHCA_LOG_KINDS[x.kind] ? x.kind : 'note';
+                const m = OHCA_LOG_KINDS[kind];
+                const types = (m.types || []).map(t => `<button type="button" data-ohca-log-type="${i}" data-v="${escapeHtml(t)}" class="px-2 py-1 rounded-md border-2 text-xs font-black ${chipCls(x.type === t)}">${escapeHtml(t)}</button>`).join('');
+                const nameInput = kind === 'drug' && !OHCA_DRUGS.includes(x.name)
+                    ? `<input type="text" data-ohca-log="${i}" data-f="name" value="${escapeHtml(x.name || '')}" placeholder="藥名" class="${OHCA_IN_CLS} w-32">` : '';
+                return `<div data-ohca-row="${i}" class="bg-white border border-red-200 rounded-lg p-1.5 space-y-1">
+                    <div class="flex items-center gap-1.5">
+                        <input type="time" data-ohca-log="${i}" data-f="time" value="${escapeHtml(toTimeInputValue(x.time))}" aria-label="時間" class="${OHCA_IN_CLS} w-[8.5rem] shrink-0 font-black">
+                        <span class="flex-1 min-w-0 text-xs font-black text-slate-900"><i class="fa-solid ${m.icon} text-red-600 mr-1"></i>${escapeHtml(labels[i])}</span>
+                        <button type="button" data-ohca-log-del="${i}" class="shrink-0 px-2 py-1.5 rounded-md bg-white border border-red-200 text-red-700 text-xs" title="刪除這筆" aria-label="刪除這筆"><i class="fa-solid fa-trash-can"></i></button>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5">${types}${nameInput}<input type="text" data-ohca-log="${i}" data-f="detail" value="${escapeHtml(x.detail || '')}" placeholder="${escapeHtml(m.ph)}" class="${OHCA_IN_CLS} flex-1 min-w-[9rem]"></div>
+                </div>`;
+            });
+            return '<p class="text-[11px] font-bold text-slate-500">最新的在最上面；時間和內容都可以改。</p>' + rows.reverse().join('');
+        }
+
+        function rerenderOhcaLog() {
+            const el = document.getElementById('runOhcaLog');
+            if (el) el.innerHTML = renderOhcaLogRows();
+        }
+
+        function ohcaRoscStatusHtml() {
+            const o = (runForm && runForm.data.ohca) || {};
+            if (o.rosc === '有') {
+                const t = toTimeInputValue(o.roscTime);
+                return `<span class="text-emerald-700"><i class="fa-solid fa-heart-circle-check mr-1"></i>ROSC ${t ? escapeHtml(t) : '（時間未填）'}</span>`;
+            }
+            return '<span class="text-slate-500">ROSC：未記錄</span>';
+        }
+
+        function refreshOhcaRosc() {
+            const el = document.querySelector('#runFormBody [data-ohca-rosc-status]');
+            if (el) el.innerHTML = ohcaRoscStatusHtml();
+        }
+
+        function setRunInputs(key, value) {
+            document.querySelectorAll(`#runFormBody [data-rf="${key}"]`).forEach(el => {
+                el.value = el.type === 'time' ? toTimeInputValue(value) : (value === undefined || value === null ? '' : String(value));
+            });
+        }
+
+        /** 按一下記一筆（記下當下時間）。電擊會把電擊次數加 1，並勾上「AED 電擊」。 */
+        function addOhcaLog(kind, name) {
+            if (!runForm) return;
+            const d = runForm.data;
+            if (kind === 'rosc') {
+                recordOhcaRosc();
+                return;
+            }
+            const log = ohcaLogRef(d);
+            if (log.length >= OHCA_LOG_MAX) {
+                showToast(`急救紀錄最多 ${OHCA_LOG_MAX} 筆，其他請寫在補述`, 'warning');
+                return;
+            }
+            const k = OHCA_LOG_KINDS[kind] ? kind : 'note';
+            const entry = { time: nowHHmm(), kind: k, name: k === 'drug' ? String(name || '') : '', type: '', detail: '' };
+            log.push(entry);
+            if (k === 'shock') {
+                const n = parseInt(d.aedShocks, 10);
+                d.aedShocks = String((n > 0 ? n : 0) + 1);
+                setRunInputs('aedShocks', d.aedShocks);
+                const cpr = Array.isArray(d.txCpr) ? d.txCpr.slice() : [];
+                if (!cpr.includes('AED 電擊')) {
+                    cpr.push('AED 電擊');
+                    d.txCpr = cpr;
+                    refreshRunChips('txCpr');
+                }
+            }
+            rerenderOhcaLog();
+            markRunDirty();
+            applyRunShowIf();
+            if (k === 'drug' && !entry.name) {
+                const input = document.querySelector(`#runFormBody [data-ohca-log="${log.length - 1}"][data-f="name"]`);
+                if (input) input.focus();
+            }
+        }
+
+        function delOhcaLog(i) {
+            if (!runForm) return;
+            const d = runForm.data;
+            const log = ohcaLogRef(d);
+            const x = log[i];
+            if (!x) return;
+            const label = ohcaLogLabels(log)[i];
+            log.splice(i, 1);
+            if (x.kind === 'shock') {
+                const n = parseInt(d.aedShocks, 10);
+                if (n > 0) {
+                    d.aedShocks = n > 1 ? String(n - 1) : '';
+                    setRunInputs('aedShocks', d.aedShocks);
+                }
+            }
+            rerenderOhcaLog();
+            markRunDirty();
+            refreshTxHints();
+            showToast(`已刪除：${label}${x.time ? ' ' + toTimeInputValue(x.time) : ''}`, 'info');
+        }
+
+        /** ROSC 記在「三、現場狀況」的 ROSC 欄位（同一格，不重複）。 */
+        function recordOhcaRosc() {
+            const d = runForm.data;
+            if (!d.ohca || typeof d.ohca !== 'object' || Array.isArray(d.ohca)) d.ohca = {};
+            const o = d.ohca;
+            if (o.rosc === '有' && toTimeInputValue(o.roscTime)) {
+                showToast(`已記錄 ROSC ${toTimeInputValue(o.roscTime)}；要修改請到「三、現場狀況」`, 'info');
+                return;
+            }
+            o.rosc = '有';
+            o.roscTime = nowHHmm();
+            refreshRunChips('ohca.rosc');
+            setRunInputs('ohca.roscTime', o.roscTime);
+            markRunDirty();
+            applyRunShowIf();
+            showToast(`已記下 ROSC ${o.roscTime}`, 'success');
+        }
+
+        /** OHCA 時把「心肺復甦」與「給藥與高級處置」搬進處置區最上面的紅框；取消 OHCA 就搬回原位。 */
+        function placeOhcaBlocks() {
+            if (!runForm) return;
+            const on = isOhcaRun(runForm.data);
+            document.querySelectorAll('#runFormBody [data-ohca-move]').forEach(node => {
+                const key = node.dataset.ohcaMove;
+                const target = document.querySelector(`#runFormBody [data-ohca-${on ? 'slot' : 'home'}="${key}"]`);
+                if (!target || node.parentElement === target) return;
+                target.appendChild(node);
+                if (node.tagName === 'DETAILS') {
+                    const d = runForm.data;
+                    node.open = on || !!(d.alsNotes || d.medDirector || runForm.signatures.MEDDIR);
+                    const sum = node.querySelector('[data-als-summary]');
+                    if (sum) sum.textContent = on ? 'ACLS 給藥與高級處置（限 EMT-P／醫護人員，依線上醫療指導）' : '給藥與高級處置（限 EMT-P，需要時展開）';
+                }
+            });
+        }
+
+        /** 現場狀況選了 OHCA 後，一鍵捲到處置區的紅框。 */
+        function jumpToOhcaTx() {
+            const modal = document.getElementById('runReportModal');
+            const box = document.getElementById('runOhcaTx');
+            if (!modal || !box) return;
+            const head = modal.firstElementChild;
+            const top = box.getBoundingClientRect().top - modal.getBoundingClientRect().top + modal.scrollTop - (head ? head.offsetHeight : 0) - 8;
+            modal.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+        }
+
         // ---------- 依生命徵象建議處置（只提示，不自動勾；規則改這一段） ----------
         const TX_KEYS = ['txAirway', 'o2Device', 'txTrauma', 'txCpr', 'txMeds', 'txOther'];
 
@@ -6775,8 +7009,25 @@
             return null;
         }
 
-        /** 回傳 { row, list: [{ level: 'crit'|'warn', text, chips: [[欄位, 選項], ...] }] } */
+        /** 回傳 { row, list: [{ level: 'crit'|'warn', text, chips: [[欄位, 選項], ...], done? }], title? } */
         function txSuggestions(d) {
+            if (!isOhcaRun(d)) return vitalTxSuggestions(d);
+            const o = (d.ohca && typeof d.ohca === 'object') ? d.ohca : {};
+            const list = [];
+            const add = (level, text, chips, done) => list.push({ level, text, chips: chips || [], done });
+            if (o.rosc === '有') {
+                add('warn', '已恢復自發性循環（ROSC）：持續監測脈搏與呼吸，隨時準備再次 CPR，儘速送醫');
+                const base = vitalTxSuggestions(d);
+                return { row: base.row, list: list.concat(base.list), title: '到院前心肺功能停止・ROSC 後' };
+            }
+            add('crit', '高品質 CPR：每分鐘 100–120 下、壓得夠深、讓胸部完全回彈、盡量不中斷', [['txCpr', 'CPR'], ['txCpr', '自動心肺復甦機']]);
+            add('crit', '盡快接上 AED，依語音指示電擊', [['txCpr', 'AED 電擊'], ['txCpr', 'AED 不建議電擊']]);
+            add('warn', 'ACLS（限 EMT-P／醫護人員）：IV／IO、給藥、高級呼吸道，依線上醫療指導；用下面的按鈕記下時間', [],
+                ohcaLog(d).some(x => ['drug', 'airway', 'access'].includes(x.kind)));
+            return { row: null, list, title: '到院前心肺功能停止' };
+        }
+
+        function vitalTxSuggestions(d) {
             const v = latestVitalRow(d);
             if (!v) return { row: null, list: [] };
             const ageY = vitalAgeYears(d);
@@ -6825,17 +7076,18 @@
         }
 
         function txDone(s) {
+            if (typeof s.done === 'boolean') return s.done;
             return s.chips.some(([k, val]) => isChipOn(k, val, k !== 'o2Device'));
         }
 
         function txHintsHtml() {
             if (!runForm) return '';
-            const { row, list } = txSuggestions(runForm.data);
+            const { row, list, title } = txSuggestions(runForm.data);
             if (!list.length) return '';
-            const when = [row.label, row.time ? toTimeInputValue(row.time) : ''].filter(Boolean).join(' ');
+            const when = row ? [row.label, row.time ? toTimeInputValue(row.time) : ''].filter(Boolean).join(' ') : '';
             const urgent = list.some(s => s.level === 'crit' && !txDone(s));
             return `<div class="rounded-xl border ${urgent ? 'border-red-300 bg-red-50' : 'border-amber-300 bg-amber-50'} px-3 py-2 space-y-1.5">
-                <div class="text-xs font-black text-slate-800"><i class="fa-solid fa-lightbulb text-amber-500 mr-1"></i>依生命徵象建議處置${when ? `（${escapeHtml(when)}）` : ''}</div>
+                <div class="text-xs font-black text-slate-800"><i class="fa-solid fa-lightbulb text-amber-500 mr-1"></i>${title ? `建議處置（${escapeHtml(title)}）` : `依生命徵象建議處置${when ? `（${escapeHtml(when)}）` : ''}`}</div>
                 ${list.map(s => {
                     const done = txDone(s);
                     const badge = done ? 'bg-emerald-600 text-white' : (s.level === 'crit' ? 'bg-red-600 text-white' : 'bg-amber-400 text-slate-950');
@@ -7508,6 +7760,7 @@
             if (act && act.closest && act.closest('#runFormBody')) {
                 if (act.dataset.rf) sel = `[data-rf="${act.dataset.rf}"]`;
                 else if (act.dataset.row) sel = `[data-row="${act.dataset.row}"][data-i="${act.dataset.i}"][data-f="${act.dataset.f}"]`;
+                else if (act.dataset.ohcaLog !== undefined) sel = `[data-ohca-log="${act.dataset.ohcaLog}"][data-f="${act.dataset.f}"]`;
             }
             normalizeRunData(runForm.data);
             document.getElementById('runFormBody').innerHTML = renderRunFormBody();
@@ -7980,6 +8233,7 @@
                         ${rfGroup('到院前恢復自發性循環（ROSC）', rfChips('ohca.rosc', RUN_OPTS.yesNo))}
                         ${rfTime('ohca.roscTime', 'ROSC 時間')}
                     </div>
+                    <button type="button" data-ohca-jump="1" class="touch-target w-full px-3 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-black"><i class="fa-solid fa-arrow-down mr-1"></i>到「六、處置項目」記錄 CPR、電擊、給藥</button>
                 </div>
                 <details class="border border-slate-200 rounded-xl p-2.5">
                     <summary class="text-xs font-black text-slate-700 cursor-pointer">疑似中風／心肌梗塞評估（需要時展開）</summary>
@@ -7994,6 +8248,20 @@
 
             const treatment = `
                 <div id="runTxHints" class="empty:hidden">${txHintsHtml()}</div>
+                <div id="runOhcaTx" data-show-if="mainCause=${OHCA_CAUSE}" class="border-2 border-red-300 bg-red-50/60 rounded-xl p-2.5 space-y-2.5">
+                    <div class="text-sm font-black text-red-800"><i class="fa-solid fa-heart-pulse mr-1"></i>OHCA 急救處置</div>
+                    <div data-ohca-slot="cpr" class="space-y-2.5 empty:hidden"></div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-2.5 gap-y-1 items-end">
+                        ${rfTime('ohca.cprStart', 'CPR 開始時間')}
+                        <div data-ohca-rosc-status class="sm:pb-3 text-xs font-black">${ohcaRoscStatusHtml()}</div>
+                    </div>
+                    <div>
+                        <span class="${RUN_LABEL_CLS}">急救紀錄（按一下就記下時間）</span>
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">${renderOhcaQuickButtons()}</div>
+                        <div id="runOhcaLog" class="space-y-1.5 mt-2">${renderOhcaLogRows()}</div>
+                    </div>
+                    <div data-ohca-slot="als" class="empty:hidden"></div>
+                </div>
                 ${rfGroup('呼吸道處置', rfChips('txAirway', RUN_OPTS.txAirway, { multi: true }))}
                 <div data-show-if="txAirway~聲門上呼吸道">${rfInput('sgaSize', 'SGA 尺寸')}</div>
                 <div class="grid grid-cols-12 gap-2.5 items-end">
@@ -8002,8 +8270,10 @@
                 </div>
                 ${rfGroup('創傷處置', rfChips('txTrauma', RUN_OPTS.txTrauma, { multi: true }))}
                 <div data-show-if="txTrauma~止血帶">${rfTime('tourniquetTime', '止血帶綁上時間')}</div>
-                ${rfGroup('心肺復甦', rfChips('txCpr', RUN_OPTS.txCpr, { multi: true }))}
-                <div data-show-if="txCpr~AED 電擊">${rfInput('aedShocks', '電擊次數', { inputmode: 'numeric' })}</div>
+                <div data-ohca-home="cpr" class="empty:hidden"><div data-ohca-move="cpr" class="space-y-2.5">
+                    ${rfGroup('心肺復甦', rfChips('txCpr', RUN_OPTS.txCpr, { multi: true }))}
+                    <div data-show-if="txCpr~AED 電擊">${rfInput('aedShocks', '電擊次數', { inputmode: 'numeric' })}</div>
+                </div></div>
                 ${rfGroup('藥物處置', rfChips('txMeds', RUN_OPTS.txMeds, { multi: true }))}
                 <div data-show-if="txMeds~靜脈輸液">${rfInput('ivFluid', '輸液種類與量', { placeholder: '如：0.9% N/S 500ml' })}</div>
                 ${rfGroup('其他處置', rfChips('txOther', RUN_OPTS.txOther, { multi: true }))}
@@ -8011,14 +8281,14 @@
                 ${rfGroup('搬運方式', rfChips('carry', RUN_OPTS.carry))}
                 ${rfGroup('姿勢', rfChips('position', RUN_OPTS.position))}
                 ${rfInput('notes', '補述', { multiline: true, rows: 3, placeholder: '處置經過、病況變化、醫療指導內容…' })}
-                <details class="border border-slate-200 rounded-xl p-2.5" ${d.alsNotes || d.medDirector || runForm.signatures.MEDDIR ? 'open' : ''}>
-                    <summary class="text-xs font-black text-slate-700 cursor-pointer">給藥與高級處置（限 EMT-P，需要時展開）</summary>
+                <div data-ohca-home="als" class="empty:hidden"><details data-ohca-move="als" class="border border-slate-200 bg-white rounded-xl p-2.5" ${d.alsNotes || d.medDirector || runForm.signatures.MEDDIR ? 'open' : ''}>
+                    <summary data-als-summary class="text-xs font-black text-slate-700 cursor-pointer">給藥與高級處置（限 EMT-P，需要時展開）</summary>
                     <div class="space-y-2 mt-2">
                         ${rfInput('alsNotes', '給藥（藥名、劑量、途徑、時間）與高級處置', { multiline: true, rows: 3 })}
                         ${rfInput('medDirector', '線上醫療指導醫師')}
                         <div data-sig-box="MEDDIR">${renderSigBox('MEDDIR', SIG_HINTS.MEDDIR)}</div>
                     </div>
-                </details>`;
+                </details></div>`;
 
             const result = `
                 ${rfGroup('結果', rfChips('outcome', RUN_OPTS.outcome, { tone: 'red' }))}
@@ -8101,6 +8371,7 @@
         /** data-show-if="key=值"（可用 | 分隔多個值）、"key~值"（多選包含） */
         function applyRunShowIf() {
             if (!runForm) return;
+            placeOhcaBlocks();
             document.querySelectorAll('#runFormBody [data-show-if]').forEach(el => {
                 const cond = el.dataset.showIf;
                 let show = true;
@@ -8114,6 +8385,7 @@
                 }
                 el.classList.toggle('hidden', !show);
             });
+            refreshOhcaRosc();
             refreshTxHints();
         }
 
@@ -8211,6 +8483,7 @@
                 if (t.dataset.rf === 'bibNumber') runRosterAutofill(t.value.trim());
                 if (t.dataset.rf === 'hospital') refreshHospitalChips();
                 if (t.dataset.rf === 'age') scheduleVitalFlags(ev.type === 'change');
+                if (t.dataset.rf.startsWith('ohca.')) refreshOhcaRosc();
                 if (['caseNo', 'patientName', 'bibNumber'].includes(t.dataset.rf)) updateRunFormTitle();
                 if (['patientName', 'contactPerson', 'contactRelation', 'contactPhone'].includes(t.dataset.rf)) {
                     ['refusal', 'confirm'].forEach(k => {
@@ -8231,6 +8504,12 @@
                         if (box) box.innerHTML = gcsTotalHtml(rows[i]);
                         refreshTxHints();
                     }
+                }
+            } else if (t.dataset.ohcaLog !== undefined) {
+                const x = ohcaLogRef(runForm.data)[Number(t.dataset.ohcaLog)];
+                if (x && ['time', 'name', 'detail'].includes(t.dataset.f)) {
+                    x[t.dataset.f] = t.value;
+                    markRunDirty();
                 }
             }
         }
@@ -8361,6 +8640,28 @@
                 if (Array.isArray(d[name])) d[name].splice(i, 1);
                 rerenderRunRows(name);
                 markRunDirty();
+                return;
+            }
+            if (btn.dataset.ohcaAdd) {
+                addOhcaLog(btn.dataset.ohcaAdd, btn.dataset.name || '');
+                return;
+            }
+            if (btn.dataset.ohcaLogType !== undefined) {
+                const x = ohcaLogRef(d)[Number(btn.dataset.ohcaLogType)];
+                if (!x) return;
+                x.type = x.type === btn.dataset.v ? '' : btn.dataset.v;
+                btn.parentElement.querySelectorAll('[data-ohca-log-type]').forEach(b => {
+                    b.className = `px-2 py-1 rounded-md border-2 text-xs font-black ${chipCls(x.type === b.dataset.v)}`;
+                });
+                markRunDirty();
+                return;
+            }
+            if (btn.dataset.ohcaLogDel !== undefined) {
+                delOhcaLog(Number(btn.dataset.ohcaLogDel));
+                return;
+            }
+            if (btn.dataset.ohcaJump) {
+                jumpToOhcaTx();
                 return;
             }
             if (btn.dataset.sig) {
@@ -9164,6 +9465,8 @@
                 ['其他處置', list(d.txOther) + (d.txOtherNote ? `（${d.txOtherNote}）` : '')],
                 ['搬運方式／姿勢', [d.carry, d.position].filter(Boolean).join('／')]
             ];
+            const ohcaLines = isOhcaRun(d) ? ohcaTimeline(d) : [];
+            if (ohcaLines.length) tx.splice(4, 0, ['急救紀錄', ohcaLines.join('；')]);
             return `
             <div class="rp">
             <style>
@@ -9381,7 +9684,7 @@
                     '選手編號', '姓名', '性別', '年齡', '學校/單位', '緊急聯絡人', '關係', '聯絡電話',
                     '類別', '主要原因', '主訴', '過去病史', '過敏史',
                     '初評時間', '意識', 'GCS', '呼吸', '脈搏', '血壓', 'SpO2', '體溫', '血糖', '量測次數',
-                    '傷口', '處置', '補述', '到院前檢傷', '到院檢傷分級', '結果', '送往醫院', '送醫原則', '後送方式', '未送醫原因',
+                    '傷口', '處置', '急救紀錄', '補述', '到院前檢傷', '到院檢傷分級', '結果', '送往醫院', '送醫原則', '後送方式', '未送醫原因',
                     '救護人員', '已簽名', '狀態', '轉入大量傷患', '最後修改'];
                 const rows = (res.reports || []).map(({ report: r, data: d }) => {
                     const v = (d.vitals || [])[0] || {};
@@ -9394,7 +9697,8 @@
                         d.category, d.mainCause, [d.complaintWhere, d.complaintHow, d.complaintDuration].filter(Boolean).join(' '), listOf(d.history), d.allergy,
                         v.time, avpuLabel(v.avpu), gcsText(v), v.resp, v.pulse,
                         v.sbp || v.dbp ? `${v.sbp || ''}/${v.dbp || ''}` : '', v.spo2, v.temp, v.glucose, (d.vitals || []).length,
-                        (d.wounds || []).map(w => [w.site, w.type, w.size].filter(Boolean).join(' ')).join('、'), tx, d.notes,
+                        (d.wounds || []).map(w => [w.site, w.type, w.size].filter(Boolean).join(' ')).join('、'), tx,
+                        isOhcaRun(d) ? ohcaTimeline(d).join('；') : '', d.notes,
                         RUN_URGENCY_LABEL[d.urgency] || '', ER_TRIAGE_LABEL[d.erTriage] || '', d.outcome, d.hospital, d.hospitalReason, [d.transportBy, d.transportDetail].filter(Boolean).join(' '),
                         [d.noTransportReason, d.noTransportNote].filter(Boolean).join(' '),
                         (d.crew || []).map(c => [c.name, c.level].filter(Boolean).join(' ')).join('、'),
