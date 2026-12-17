@@ -1,6 +1,6 @@
 // 離線功能：把 App 本身與圖示、版面樣式存在手機裡，沒網路也能開啟。
 // 傷患資料不經過這裡：一律由 App 存在手機、連線後上傳 Google 試算表。
-const CACHE = 'ems-app-e60248dac6';
+const CACHE = 'ems-app-2773b048ad';
 const SHELL = ['./', './index.html', './config.js', './manifest.webmanifest',
   './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png'];
 const CDN_SCRIPTS = ['https://cdn.tailwindcss.com', 'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css'];               // 以 <script>／<link> 載入
