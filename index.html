@@ -948,6 +948,7 @@
                 <select id="dspUnitSelect" onchange="setDispatchUnit(this.value)" class="touch-target px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm font-black"></select>
                 <span class="text-[11px] font-bold text-slate-500">救護車上的平板選「幾號車」；只負責指揮的選「只指揮」</span>
             </div>
+            <div id="dspLocInfo" class="hidden text-[11px] font-bold leading-relaxed"></div>
             <div id="dspWarn" class="hidden rounded-xl p-2.5 text-xs font-black leading-relaxed"></div>
             <div id="dspPresence" class="text-[11px] font-bold text-slate-600 leading-relaxed"></div>
         </section>
@@ -961,12 +962,30 @@
             <div id="dspReportButtons" class="grid grid-cols-2 gap-2 mt-2"></div>
         </section>
 
+        <section id="dspAlertsCard" class="hidden bg-white rounded-2xl border-2 border-red-300 shadow-sm p-3 space-y-2">
+            <div class="flex flex-wrap items-baseline justify-between gap-x-2">
+                <h2 class="font-black text-base text-slate-900"><i class="fa-solid fa-triangle-exclamation text-red-600 mr-1"></i>自動警報</h2>
+                <span class="text-[11px] font-bold text-slate-500">系統依設定自動發出；按「收到」後停止響鈴</span>
+            </div>
+            <div id="dspAlertsList" class="space-y-1.5"></div>
+        </section>
+
         <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
                 <h2 class="font-black text-base text-slate-900"><i class="fa-solid fa-truck-medical text-indigo-600 mr-1"></i>出勤單位</h2>
-                <span id="dspCourseInfo" class="text-[11px] font-bold text-slate-500"></span>
+                <div class="flex items-center gap-2">
+                    <span id="dspCourseInfo" class="text-[11px] font-bold text-slate-500"></span>
+                    <button type="button" id="dspMapToggle" data-dsp="map-toggle" class="hidden touch-target px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-black text-slate-700"></button>
+                </div>
             </div>
             <div id="dspUnitsList" class="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
+            <div id="dspMapWrap" class="hidden mt-2 space-y-1">
+                <div id="dspMap" class="relative h-72 sm:h-96 rounded-xl overflow-hidden border border-slate-200 bg-slate-100" style="touch-action:none"></div>
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-[11px] font-bold text-slate-500 leading-relaxed"><span style="color:#059669">●</span> 在站　<span style="color:#d97706">●</span> 待出勤　<span style="color:#dc2626">●</span> 出勤中　<span style="color:#7f1d1d">●</span> 到達現場　<span style="color:#64748b">●</span> 2 分鐘沒更新　<span class="text-red-600">▼</span> 回報地點</span>
+                    <button type="button" data-dsp="map-fit" class="touch-target px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-black text-slate-700"><i class="fa-solid fa-expand mr-1"></i>全部顯示</button>
+                </div>
+            </div>
         </section>
 
         <section class="space-y-2">
@@ -979,10 +998,11 @@
 
         <section id="dspAdminCard" class="hidden bg-slate-900 text-white rounded-2xl shadow p-3 space-y-2">
             <h2 class="font-black text-sm"><i class="fa-solid fa-gear mr-1 text-amber-400"></i>派遣設定（管理員）</h2>
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <button type="button" onclick="openDispatchLinkModal()" class="touch-target px-3 py-2.5 bg-white/10 hover:bg-white/20 rounded-xl text-sm font-black text-left"><i class="fa-solid fa-qrcode mr-1.5"></i>回報連結・QR code</button>
                 <button type="button" onclick="openCourseEditor()" class="touch-target px-3 py-2.5 bg-white/10 hover:bg-white/20 rounded-xl text-sm font-black text-left"><i class="fa-solid fa-route mr-1.5"></i>賽道設定</button>
                 <button type="button" onclick="openUnitsModal()" class="touch-target px-3 py-2.5 bg-white/10 hover:bg-white/20 rounded-xl text-sm font-black text-left"><i class="fa-solid fa-truck-medical mr-1.5"></i>出勤單位</button>
+                <button type="button" onclick="openAlertCfgModal()" class="touch-target px-3 py-2.5 bg-white/10 hover:bg-white/20 rounded-xl text-sm font-black text-left"><i class="fa-solid fa-bell mr-1.5"></i>自動警報</button>
             </div>
             <p class="text-[11px] font-bold text-slate-400">誰可以當指揮、誰可以接收派遣：到「人員管理」幫每個人勾選。</p>
         </section>
@@ -1434,6 +1454,32 @@
                 <button type="button" onclick="saveUnitsModal()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-black rounded-xl text-xs">儲存</button>
             </div>
         </div>
+    </div>
+
+    <!-- 自動警報設定（管理員） -->
+    <div id="dspAlertCfgModal" class="fixed inset-0 z-50 hidden bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-3">
+        <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-4 sm:p-5 space-y-3 max-h-[94vh] overflow-y-auto border border-slate-300">
+            <div class="flex items-center justify-between gap-2">
+                <h3 class="font-black text-base text-slate-900"><i class="fa-solid fa-bell text-red-600 mr-1.5"></i>自動警報</h3>
+                <button type="button" onclick="closeAlertCfgModal()" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <p class="text-[11px] font-bold text-slate-500 leading-relaxed">符合條件時，打開派遣通知的指揮裝置會響鈴並語音播報，按「收到」才停。</p>
+            <div id="dspAlertCfgBody" class="space-y-2"></div>
+            <div class="flex justify-end gap-2 pt-1">
+                <button type="button" onclick="closeAlertCfgModal()" class="px-3.5 py-2 bg-slate-100 text-slate-700 font-bold rounded-xl text-xs">取消</button>
+                <button type="button" onclick="saveAlertCfgModal()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-black rounded-xl text-xs">儲存</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 現場照片（只有指揮與出勤人員看得到） -->
+    <div id="dspPhotoModal" class="fixed inset-0 z-[70] hidden bg-slate-950/95 flex flex-col">
+        <div class="shrink-0 flex items-center justify-between gap-2 px-4 py-3 text-white">
+            <div id="dspPhotoTitle" class="font-black text-sm min-w-0 truncate"><i class="fa-solid fa-camera mr-1"></i>現場照片</div>
+            <button type="button" onclick="closeDspPhotos()" class="w-10 h-10 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center" aria-label="關閉"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <div id="dspPhotoBody" class="flex-1 overflow-y-auto px-3 pb-3 space-y-3"></div>
+        <p class="shrink-0 text-center text-[11px] font-bold text-slate-400 px-4 pb-3">只有指揮和出勤人員看得到；7 天後自動刪除。請勿另存或轉傳。</p>
     </div>
 
     <!-- 賽道設定（管理員）：在地圖上從起終點順著比賽方向點出路線 -->
@@ -11177,8 +11223,14 @@ module.exports = QRCode;
             audio: null, wakeLock: null, needsUnlock: false, speechPrimed: false,
             ring: { key: '', nextAt: 0, timer: null }, alerts: [], alertSig: '',
             promptOpen: false, lastStationCmd: null, reportBusy: false,
-            editing: '', openLogs: {}
+            editing: '', openLogs: {},
+            geo: { watchId: null, fix: null, err: '', lastSentAt: 0 }, unitLocs: {},
+            map: null, mapFitted: false, mapEvent: '', photoCache: {}, photoOpen: ''
         };
+        const DSP_LOC_SEND_MS = 15000;      // 出勤單位的平板每 15 秒送一次位置
+        const DSP_LOC_STALE_MS = 120000;    // 超過 2 分鐘沒更新就變灰
+        const DSP_MAP_KEY = 'tainan_ems_dsp_map_hidden';
+        const DSP_UNIT_COLOR = { FREE: '#059669', ALERT: '#d97706', ENROUTE: '#dc2626', ONSCENE: '#7f1d1d' };
 
         function dspRandomHex(bytes) {
             const a = new Uint8Array(bytes);
@@ -11412,7 +11464,10 @@ module.exports = QRCode;
             dsp.busy = true;
             try {
                 const since = dsp.eventId === evId ? dsp.ver : 0;
-                const res = await api('apiDispatchPoll', staffSession.token, evId, dspDevice(), since);
+                const devInfo = dspDevice();
+                const loc = dspLocForPoll();
+                if (loc) devInfo.loc = loc;
+                const res = await api('apiDispatchPoll', staffSession.token, evId, devInfo, since);
                 if (res && res.ok) {
                     dspApply(evId, res);
                     dsp.error = '';
@@ -11445,6 +11500,7 @@ module.exports = QRCode;
 
         function dspApply(evId, res) {
             if (res.now) dsp.clockSkew = res.now - Date.now();
+            if (res.unitLocs && (res.unchanged ? dsp.eventId === evId : true)) dsp.unitLocs = res.unitLocs;
             if (res.unchanged) {
                 if (dsp.eventId === evId && dsp.data) dsp.presence = res.presence || dsp.presence;
             } else {
@@ -11489,11 +11545,19 @@ module.exports = QRCode;
             if (caps.cmd) {
                 // 這台跟著單位出勤了、救護站還有別台在值班 → 不響，只在底部提示
                 const silent = dspUnitBusy(mine) && (dsp.presence ? dsp.presence.stationCmd : 0) > 0;
-                d.cases.filter(c => c.status === 'OPEN' && !c.ackAt && !out.some(a => a.c.id === c.id))
+                d.cases.filter(c => c.status === 'OPEN' && !c.ackAt && !out.some(a => a.c && a.c.id === c.id))
                     .sort((a, b) => a.createdAt - b.createdAt)
                     .forEach(c => out.push({ kind: 'CMD', c, silent }));
+                // 自動警報（重大傷患、多人事故、沒有救護車、還沒到達）
+                (d.alerts || []).filter(a => !a.ackAt)
+                    .sort((a, b) => (a.level === 'crit' ? 0 : 1) - (b.level === 'crit' ? 0 : 1) || a.at - b.at)
+                    .forEach(a => out.push({ kind: 'SYS', sys: a, c: null, silent }));
             }
             return out;
+        }
+
+        function dspAlertKey(a) {
+            return a.kind + '|' + (a.c ? a.c.id : a.sys.id);
         }
 
         function dspUpdateRinging() {
@@ -11505,7 +11569,7 @@ module.exports = QRCode;
                 return;
             }
             const top = loud[0];
-            const key = top.kind + '|' + top.c.id;
+            const key = dspAlertKey(top);
             dspShowAlert(top, loud.length);
             if (dsp.ring.key !== key) {
                 dsp.ring.key = key;
@@ -11523,21 +11587,23 @@ module.exports = QRCode;
             }
             const top = loud[0];
             const el = document.getElementById('dspAlertElapsed');
-            if (el) el.textContent = dspAgo(top.c.createdAt);
+            if (el) el.textContent = dspAgo(top.c ? top.c.createdAt : top.sys.at);
             const now = Date.now();
             if (now < dsp.ring.nextAt) return;
             if ('speechSynthesis' in window && window.speechSynthesis.speaking) {
                 dsp.ring.nextAt = now + 1000;
                 return;
             }
-            const urgent = top.c.category === 'UNRESP';
+            const sys = top.kind === 'SYS';
+            const urgent = sys ? top.sys.level === 'crit' : top.c.category === 'UNRESP';
             dspBeep(urgent ? 3 : 2);
-            const text = dspVoiceText(top);
+            const text = sys ? zhSpeakName(top.sys.voice || top.sys.title) : dspVoiceText(top);
+            const key = dspAlertKey(top);
             setTimeout(() => {
-                if (dsp.ring.key === top.kind + '|' + top.c.id) dspSpeak(text);
+                if (dsp.ring.key === key) dspSpeak(text);
             }, urgent ? 900 : 650);
             try { if (navigator.vibrate) navigator.vibrate(urgent ? [400, 150, 400, 150, 400] : [300, 150, 300]); } catch (e) {}
-            dsp.ring.nextAt = now + (urgent ? 9000 : top.kind === 'UNIT' ? 15000 : 20000);
+            dsp.ring.nextAt = now + (sys ? (urgent ? 12000 : 30000) : urgent ? 9000 : top.kind === 'UNIT' ? 15000 : 20000);
         }
 
         function dspStopRinging() {
@@ -11765,6 +11831,24 @@ module.exports = QRCode;
             const c = el.dataset.case ? dspCase(el.dataset.case) : null;
             const unit = el.dataset.unit ? dspUnit(el.dataset.unit) : null;
             dspUnlockAudio();
+            // 選照片時可能按取消（不會有回應），所以不鎖按鈕
+            if (act === 'add-photo') {
+                dspAddPhoto(c);
+                return;
+            }
+            if (act === 'photos') {
+                openDspPhotos(c);
+                return;
+            }
+            if (act === 'map-fit') {
+                dspFitMap();
+                return;
+            }
+            if (act === 'map-toggle') {
+                writeJSON(DSP_MAP_KEY, !dspMapHidden());
+                dspRender();
+                return;
+            }
             if (el.tagName === 'BUTTON') el.disabled = true;
             try {
                 switch (act) {
@@ -11849,6 +11933,9 @@ module.exports = QRCode;
                     case 'show-tab':
                         if (activeEventId !== dsp.settings.eventId && dsp.settings.eventId) await enterEventWorkspace(dsp.settings.eventId);
                         setWorkspaceMode('DISPATCH', { fromUser: true });
+                        break;
+                    case 'alert-ack':
+                        await dspAckAlert(el.dataset.alert);
                         break;
                 }
             } finally {
@@ -12122,7 +12209,8 @@ module.exports = QRCode;
 
         const DSP_LOG_LABELS = {
             REPORT: '回報', ACK: '指揮收到', ASSIGN: '指派', UNASSIGN: '撤回指派', GO: '出勤', ARRIVE: '到達現場',
-            CLEAR: '回到起終點', NEED_AMB: '等救護車', NO_AMB: '不用救護車', CANCEL: '取消', CLOSE: '結案', UPDATE: '補充'
+            CLEAR: '回到起終點', NEED_AMB: '等救護車', NO_AMB: '不用救護車', CANCEL: '取消', CLOSE: '結案', UPDATE: '補充',
+            PHOTO: '加照片', LINK_RUN: '連結救護紀錄'
         };
 
         function dspBtn(act, label, cls, attrs) {
@@ -12213,7 +12301,7 @@ module.exports = QRCode;
                             <label class="text-[11px] font-black text-slate-600 col-span-3">備註<input id="dspEditNote" type="text" maxlength="120" value="${escapeHtml(c.note || '')}" class="w-full mt-0.5 px-2 py-1.5 border border-slate-300 rounded-lg text-sm font-bold"></label>
                             <div class="col-span-3 flex justify-end">${dspBtn('edit-save', '儲存補充', 'bg-slate-900 text-white', `data-case="${escapeHtml(c.id)}"`)}</div>
                         </div>` : ''}
-                    <div class="flex flex-wrap gap-1.5">${dspCaseActions(c)}${dspBtn('log', dsp.openLogs[c.id] ? '收起紀錄' : '紀錄', 'bg-white hover:bg-slate-50 text-slate-500 border border-slate-200', `data-case="${escapeHtml(c.id)}"`)}</div>
+                    <div class="flex flex-wrap gap-1.5">${dspCaseActions(c)}${dspPhotoBtns(c)}${dspBtn('log', dsp.openLogs[c.id] ? '收起紀錄' : '紀錄', 'bg-white hover:bg-slate-50 text-slate-500 border border-slate-200', `data-case="${escapeHtml(c.id)}"`)}</div>
                     ${dsp.openLogs[c.id] ? `<ol class="text-[11px] font-bold text-slate-600 space-y-0.5 border-t border-slate-200 pt-1.5">${(c.log || []).map(l => `<li>${dspHHmmss(l.t)}　${escapeHtml(DSP_LOG_LABELS[l.a] || l.a)}${l.unit ? '：' + escapeHtml(l.unit) : ''}${l.note ? '（' + escapeHtml(l.note) + '）' : ''}${l.by ? '・' + escapeHtml(l.by) : ''}</li>`).join('')}</ol>` : ''}
                 </article>`;
         }
@@ -12228,6 +12316,7 @@ module.exports = QRCode;
                     <div class="min-w-0">
                         <div class="font-black text-sm">${escapeHtml(u.name)}${isMine ? '<span class="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-slate-900 text-white align-middle">這台</span>' : ''}<span class="ml-1 text-[10px] font-bold opacity-70">${u.type === 'TEAM' ? '醫護組' : '救護車'}</span></div>
                         <div class="text-[11px] font-bold">${escapeHtml(st.label)}${c ? '：' + escapeHtml((DSP_CAT[c.category] || DSP_CAT.OTHER).label + '・' + dspWhereText(c)) : (u.caseId ? '（其他賽事）' : '')}${u.queue && u.queue.length ? `｜排隊 ${u.queue.length} 件` : ''}</div>
+                        ${dspUnitLocHtml(u)}
                     </div>
                     ${caps.cmd && u.state !== 'FREE' ? `<button type="button" data-dsp="free" data-unit="${escapeHtml(u.id)}" class="touch-target shrink-0 px-2.5 py-1.5 rounded-lg bg-white/70 hover:bg-white text-[11px] font-black text-slate-700 border border-slate-300">改為在站</button>` : ''}
                 </div>`;
@@ -12299,6 +12388,11 @@ module.exports = QRCode;
             warn.innerHTML = msgs.map(m => `<div class="rounded-xl p-2.5 ${m.cls}">${m.html}</div>`).join('');
             warn.className = msgs.length ? 'space-y-1.5 text-xs font-black leading-relaxed' : 'hidden';
             document.getElementById('dspPresence').textContent = dspPresenceText();
+            const locInfo = document.getElementById('dspLocInfo');
+            const li = dspLocInfo();
+            locInfo.innerHTML = li ? li.html : '';
+            locInfo.className = li ? `text-[11px] font-bold leading-relaxed ${li.cls}` : 'hidden';
+            dspRenderAlertsCard();
             // 回報按鈕、單位、案件
             dspRenderReportButtons();
             const d = dsp.data && dsp.eventId === activeEventId ? dsp.data : null;
@@ -12307,6 +12401,7 @@ module.exports = QRCode;
             document.getElementById('dspCourseInfo').textContent = course && course.ready
                 ? `賽道一圈 ${(course.totalM / 1000).toFixed(2)} 公里`
                 : (d ? '還沒設定賽道：回報只有 GPS 座標' : '');
+            dspRenderMap(d);
             const list = document.getElementById('dspCaseList');
             if (!d) {
                 list.innerHTML = '<div class="text-xs font-bold text-slate-400 px-1">讀取中…</div>';
@@ -12327,7 +12422,32 @@ module.exports = QRCode;
             document.getElementById('dspAdminCard').classList.toggle('hidden', !(staffSession && staffSession.permission === 'ADMIN'));
         }
 
+        function dspSysAlertHtml(a, count) {
+            const s = a.sys;
+            const crit = s.level === 'crit';
+            const c = s.caseId ? dspCase(s.caseId) : null;
+            const mid = 'touch-target px-3 py-2.5 rounded-xl text-sm font-black';
+            const photos = c && Array.isArray(c.photos) ? c.photos.length : 0;
+            return `
+                <div class="${crit ? 'bg-red-700' : 'bg-amber-500 text-slate-950'} ${crit ? 'text-white' : ''} px-4 py-3 flex items-center justify-between gap-2 rounded-t-3xl">
+                    <div class="font-black text-base"><i class="fa-solid fa-triangle-exclamation mr-1.5 animate-pulse"></i>自動警報${count > 1 ? `<span class="ml-2 text-xs font-bold opacity-80">還有 ${count - 1} 件</span>` : ''}</div>
+                    <div id="dspAlertElapsed" class="text-xs font-bold opacity-90">${escapeHtml(dspAgo(s.at))}</div>
+                </div>
+                <div class="p-4 space-y-3">
+                    <div>
+                        <div class="text-3xl font-black ${crit ? 'text-red-700' : 'text-amber-800'}">${escapeHtml(s.title)}</div>
+                        <div class="text-lg font-black text-slate-900 mt-1 leading-snug">${escapeHtml(s.text)}</div>
+                        ${c ? `<div class="text-sm font-bold text-slate-600 mt-1"><i class="fa-solid fa-location-dot text-red-600 mr-1"></i>相關回報：${escapeHtml((DSP_CAT[c.category] || DSP_CAT.OTHER).label)}・${escapeHtml(dspWhereText(c))}</div>` : ''}
+                        <div class="text-xs font-bold text-slate-500 mt-1">${dspHHmmss(s.at)} 系統依設定自動發出</div>
+                    </div>
+                    ${photos ? `<button type="button" data-dsp="photos" data-case="${escapeHtml(c.id)}" class="${mid} w-full bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-200"><i class="fa-solid fa-camera mr-1"></i>看現場照片（${photos} 張）</button>` : ''}
+                    ${s.type === 'CLUSTER' && c ? `<button type="button" data-dsp="mci" data-case="${escapeHtml(c.id)}" class="${mid} w-full bg-red-700 hover:bg-red-800 text-white"><i class="fa-solid fa-triangle-exclamation mr-1"></i>啟動大量傷患模式</button>` : ''}
+                    <button type="button" data-dsp="alert-ack" data-alert="${escapeHtml(s.id)}" class="touch-target w-full py-3.5 rounded-2xl text-lg font-black shadow bg-slate-900 hover:bg-slate-800 text-white">收到</button>
+                </div>`;
+        }
+
         function dspAlertHtml(a, count) {
+            if (a.kind === 'SYS') return dspSysAlertHtml(a, count);
             const c = a.c;
             const cat = DSP_CAT[c.category] || DSP_CAT.OTHER;
             const urgent = c.category === 'UNRESP';
@@ -12387,13 +12507,16 @@ module.exports = QRCode;
                         ${note ? `<div class="text-xs font-bold text-slate-500">${escapeHtml(note)}</div>` : ''}
                         <div class="text-xs font-bold text-slate-600 mt-1">回報：${escapeHtml(reporter.name || '')}${reporter.post ? `（${escapeHtml(reporter.post)}）` : ''}・${dspHHmmss(c.createdAt)}${c.bibs ? `｜選手 ${escapeHtml(c.bibs)}` : ''}</div>
                     </div>
+                    ${(c.photos || []).length && dspCanSeePhotos() ? `<button type="button" data-dsp="photos" ${id} class="${mid} w-full bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-200"><i class="fa-solid fa-camera mr-1"></i>看現場照片（${c.photos.length} 張）</button>` : ''}
                     ${actions}
                 </div>`;
         }
 
         function dspShowAlert(a, count) {
             const card = document.getElementById('dspAlertCard');
-            const sig = [a.kind, a.c.id, a.c.version, count, JSON.stringify((dsp.data.units || []).map(u => u.state)), dsp.settings.unitId].join('|');
+            const sig = a.kind === 'SYS'
+                ? ['SYS', a.sys.id, count, a.sys.caseId ? (dspCase(a.sys.caseId) || {}).version : ''].join('|')
+                : [a.kind, a.c.id, a.c.version, count, JSON.stringify((dsp.data.units || []).map(u => u.state)), dsp.settings.unitId].join('|');
             if (dsp.alertSig !== sig) {
                 dsp.alertSig = sig;
                 card.innerHTML = dspAlertHtml(a, count);
@@ -12442,7 +12565,7 @@ module.exports = QRCode;
                 }
                 const silent = (dsp.alerts || []).filter(a => a.silent);
                 if (silent.length) {
-                    items.push(`<button type="button" data-dsp="show-tab" class="w-full rounded-2xl bg-indigo-600 text-white shadow-lg px-3 py-2 text-xs font-black text-left"><i class="fa-solid fa-bell-slash mr-1"></i>有 ${silent.length} 件新回報（救護站有人值班，這台不響）：${escapeHtml(silent.map(a => (DSP_CAT[a.c.category] || DSP_CAT.OTHER).label + ' ' + dspWhereText(a.c)).join('、'))}</button>`);
+                    items.push(`<button type="button" data-dsp="show-tab" class="w-full rounded-2xl bg-indigo-600 text-white shadow-lg px-3 py-2 text-xs font-black text-left"><i class="fa-solid fa-bell-slash mr-1"></i>有 ${silent.length} 件新回報或警報（救護站有人值班，這台不響）：${escapeHtml(silent.map(a => a.c ? (DSP_CAT[a.c.category] || DSP_CAT.OTHER).label + ' ' + dspWhereText(a.c) : '自動警報：' + a.sys.title).join('、'))}</button>`);
                 }
                 const p = dsp.presence;
                 if (p && p.stationCmd === 0 && dspCaps().cmd) {
@@ -12500,10 +12623,428 @@ module.exports = QRCode;
         }
 
         function dspRender() {
+            dspUpdateGeoWatch();
             dspRenderTabButton();
             dspRenderTab();
             dspRenderDock();
             dspRenderRunStrip();
+        }
+
+        // ---------- v10：出勤單位的位置 ----------
+        /** 這台要不要分享位置：派遣通知開著、有「接收派遣」權限、選了是哪個單位。 */
+        function dspShareLocation() {
+            return dspOnDuty() && dspCaps().unit && !!dsp.settings.unitId && 'geolocation' in navigator;
+        }
+
+        function dspUpdateGeoWatch() {
+            const want = dspShareLocation();
+            const g = dsp.geo;
+            if (want && g.watchId === null) {
+                try {
+                    g.watchId = navigator.geolocation.watchPosition(p => {
+                        const t = p.timestamp && Math.abs(Date.now() - p.timestamp) < 600000 ? p.timestamp : Date.now();
+                        g.fix = { lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy || 0), t };
+                        const hadErr = !!g.err;
+                        g.err = '';
+                        if (hadErr) dspRenderTab();
+                    }, e => {
+                        g.err = e && e.code === 1 ? 'DENIED' : 'FAIL';
+                        dspRenderTab();
+                    }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 });
+                } catch (e) {
+                    g.err = 'FAIL';
+                    g.watchId = null;
+                }
+            } else if (!want && g.watchId !== null) {
+                try { navigator.geolocation.clearWatch(g.watchId); } catch (e) {}
+                g.watchId = null;
+                g.fix = null;
+                g.err = '';
+                g.lastSentAt = 0;
+            }
+        }
+
+        /** 每 15 秒最多送一次；age＝定位到現在幾毫秒（雲端用自己的時鐘算時間）。 */
+        function dspLocForPoll() {
+            const f = dsp.geo.fix;
+            if (!dspShareLocation() || !f) return null;
+            const now = Date.now();
+            if (now - f.t > DSP_LOC_STALE_MS || now - dsp.geo.lastSentAt < DSP_LOC_SEND_MS) return null;
+            dsp.geo.lastSentAt = now;
+            return { lat: f.lat, lng: f.lng, acc: f.acc, age: now - f.t };
+        }
+
+        function dspLocInfo() {
+            if (!dspShareLocation()) return null;
+            const g = dsp.geo;
+            const mine = dspMyUnit();
+            const name = mine ? mine.name : '這台';
+            if (g.err === 'DENIED') return { cls: 'text-red-700', html: `<i class="fa-solid fa-location-crosshairs mr-1"></i>沒有定位權限：指揮看不到${escapeHtml(name)}的位置。請到手機設定允許這個 App 使用定位。` };
+            if (g.err) return { cls: 'text-amber-800', html: '<i class="fa-solid fa-location-crosshairs mr-1"></i>暫時定位不到（在室內或訊號差），會自動重試。' };
+            if (!g.fix) return { cls: 'text-slate-500', html: '<i class="fa-solid fa-location-crosshairs mr-1"></i>定位中…' };
+            return { cls: 'text-emerald-700', html: `<i class="fa-solid fa-location-crosshairs mr-1"></i>${escapeHtml(name)}的位置每 15 秒分享給指揮（誤差約 ${g.fix.acc} 公尺）。App 要開著、螢幕不要鎖才會更新。` };
+        }
+
+        function dspLocText(loc) {
+            if (!loc) return '';
+            const parts = [];
+            if (loc.road) parts.push(loc.road);
+            if (dspHasKm(loc)) parts.push('賽道 ' + Number(loc.km).toFixed(1) + ' K');
+            if (loc.offM > 150) parts.push('離賽道約 ' + loc.offM + ' 公尺');
+            return parts.join('・') || 'GPS 位置';
+        }
+
+        function dspUnitLocHtml(u) {
+            const loc = dsp.unitLocs && dsp.unitLocs[u.id];
+            if (!loc) return '';
+            const stale = dspServerNow() - loc.at > DSP_LOC_STALE_MS;
+            return `<div class="text-[11px] font-bold ${stale ? 'opacity-60' : ''}"><i class="fa-solid fa-location-crosshairs mr-1"></i>${escapeHtml(dspLocText(loc))}・${escapeHtml(dspAgo(loc.at))}${stale ? '（可能沒開 App）' : ''}</div>`;
+        }
+
+        // ---------- v10：地圖（賽道、回報地點、出勤單位） ----------
+        function dspMapHidden() {
+            return readJSON(DSP_MAP_KEY, false) === true;
+        }
+
+        function dspMapData(d) {
+            if (!d) return null;
+            const course = d.course && d.course.ready && Array.isArray(d.course.points) && d.course.points.length >= 2 ? d.course : null;
+            const locs = dsp.unitLocs || {};
+            const units = (d.units || []).filter(u => locs[u.id]).map(u => ({ u, loc: locs[u.id] }));
+            const cases = (d.cases || []).filter(c => c.status === 'OPEN' && dspHasLatLng(c.pos));
+            if (!course && !units.length && !cases.length) return null;
+            return { course, units, cases };
+        }
+
+        function dspRenderMap(d) {
+            const wrap = document.getElementById('dspMapWrap');
+            const toggle = document.getElementById('dspMapToggle');
+            if (!wrap) return;
+            const caps = dspCaps();
+            const md = (caps.cmd || caps.unit) ? dspMapData(d) : null;
+            toggle.classList.toggle('hidden', !md);
+            const hidden = dspMapHidden();
+            toggle.innerHTML = hidden ? '<i class="fa-solid fa-map mr-1"></i>顯示地圖' : '<i class="fa-solid fa-map mr-1"></i>隱藏地圖';
+            const show = !!md && !hidden;
+            wrap.classList.toggle('hidden', !show);
+            if (!show) return;
+            const el = document.getElementById('dspMap');
+            if (!dsp.map || dsp.map.el !== el) {
+                dsp.map = new EmsMap(el, { onRender: dspDrawMap });
+                dsp.mapFitted = false;
+            }
+            if (dsp.mapEvent !== dsp.eventId) {
+                dsp.mapEvent = dsp.eventId;
+                dsp.mapFitted = false;
+            }
+            if (!dsp.mapFitted && el.clientWidth) {
+                dsp.mapFitted = true;
+                dspFitMap();
+            } else {
+                dsp.map.render();
+            }
+        }
+
+        function dspFitMap() {
+            if (!dsp.map) return;
+            const d = dsp.data && dsp.eventId === activeEventId ? dsp.data : null;
+            const md = dspMapData(d);
+            if (!md) return;
+            const pts = [];
+            if (md.course) md.course.points.forEach(p => pts.push([p[0], p[1]]));
+            md.units.forEach(x => pts.push([x.loc.lat, x.loc.lng]));
+            md.cases.forEach(c => pts.push([Number(c.pos.lat), Number(c.pos.lng)]));
+            if (pts.length === 1) dsp.map.setView({ lat: pts[0][0], lng: pts[0][1] }, 16);
+            else dsp.map.fitBounds(pts, 40);
+        }
+
+        function dspDrawMap(map) {
+            const ov = map.overlay;
+            const d = dsp.data && dsp.eventId === activeEventId ? dsp.data : null;
+            const md = dspMapData(d);
+            if (!md) {
+                ov.innerHTML = '';
+                return;
+            }
+            const { w, h } = map.size();
+            let svg = `<svg width="${w}" height="${h}" style="position:absolute;inset:0;pointer-events:none">`;
+            let html = '';
+            if (md.course) {
+                const pts = md.course.points.map(p => map.toScreen(p[0], p[1]));
+                const dd = 'M' + pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' L') + (md.course.closed ? ' Z' : '');
+                svg += `<path d="${dd}" fill="none" stroke="#fff" stroke-width="8" stroke-linejoin="round" opacity=".9"/>`;
+                svg += `<path d="${dd}" fill="none" stroke="#dc2626" stroke-width="4" stroke-linejoin="round" opacity=".8"/>`;
+                const s = pts[0];
+                html += `<div style="position:absolute;left:${s.x - 13}px;top:${s.y - 13}px;width:26px;height:26px;border-radius:999px;background:#dc2626;border:3px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;font:900 11px sans-serif;color:#fff;pointer-events:none">起</div>`;
+            }
+            const mpp = lat => 156543.03392 * Math.cos(lat * Math.PI / 180) / Math.pow(2, map.zoom);
+            md.units.forEach(({ loc }) => {
+                const r = (loc.acc || 0) / mpp(loc.lat);
+                if (r < 8) return;
+                const p = map.toScreen(loc.lat, loc.lng);
+                svg += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${Math.min(r, 400).toFixed(1)}" fill="#3b82f6" fill-opacity=".12" stroke="#3b82f6" stroke-opacity=".45"/>`;
+            });
+            svg += '</svg>';
+            md.cases.forEach(c => {
+                const p = map.toScreen(Number(c.pos.lat), Number(c.pos.lng));
+                const cat = DSP_CAT[c.category] || DSP_CAT.OTHER;
+                html += `<div style="position:absolute;left:${p.x}px;top:${p.y}px;transform:translate(-50%,-100%);pointer-events:none;text-align:center">` +
+                    `<div style="background:#fff;color:#b91c1c;border:2px solid #dc2626;font:900 11px sans-serif;padding:2px 6px;border-radius:8px;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,.35)">${escapeHtml(cat.label)}</div>` +
+                    '<div style="width:0;height:0;margin:0 auto;border-left:7px solid transparent;border-right:7px solid transparent;border-top:9px solid #dc2626"></div></div>';
+            });
+            const now = dspServerNow();
+            md.units.forEach(({ u, loc }) => {
+                const p = map.toScreen(loc.lat, loc.lng);
+                const stale = now - loc.at > DSP_LOC_STALE_MS;
+                const color = stale ? '#64748b' : (DSP_UNIT_COLOR[u.state] || '#334155');
+                html += `<div data-map-unit="${escapeHtml(u.id)}" style="position:absolute;left:${p.x}px;top:${p.y}px;transform:translate(-50%,-100%);pointer-events:none;text-align:center;opacity:${stale ? 0.7 : 1}">` +
+                    `<div style="background:${color};color:#fff;font:900 12px sans-serif;padding:3px 8px;border-radius:9px;border:2px solid #fff;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,.45)"><i class="fa-solid ${u.type === 'TEAM' ? 'fa-person-walking' : 'fa-truck-medical'}" style="margin-right:3px"></i>${escapeHtml(u.name)}</div>` +
+                    `<div style="width:0;height:0;margin:-1px auto 0;border-left:6px solid transparent;border-right:6px solid transparent;border-top:8px solid ${color}"></div></div>`;
+            });
+            ov.innerHTML = svg + html;
+        }
+
+        // ---------- v10：自動警報 ----------
+        const DSP_ALERT_TYPE = { PATIENT: '重大傷患', CLUSTER: '可能多人事故', NO_AMB: '沒有救護車', LATE: '還沒到達' };
+
+        function dspRenderAlertsCard() {
+            const card = document.getElementById('dspAlertsCard');
+            if (!card) return;
+            const d = dsp.data && dsp.eventId === activeEventId ? dsp.data : null;
+            const list = d && dspCaps().cmd ? (d.alerts || []).slice() : [];
+            card.classList.toggle('hidden', !list.length);
+            if (!list.length) return;
+            list.sort((a, b) => (a.ackAt ? 1 : 0) - (b.ackAt ? 1 : 0) || b.at - a.at);
+            document.getElementById('dspAlertsList').innerHTML = list.map(a => {
+                const crit = a.level === 'crit';
+                const tone = a.ackAt ? 'border-slate-200 bg-slate-50 opacity-80' : crit ? 'border-red-300 bg-red-50' : 'border-amber-300 bg-amber-50';
+                return `<div class="rounded-xl border ${tone} px-3 py-2 flex items-start justify-between gap-2">
+                    <div class="min-w-0">
+                        <div class="text-sm font-black ${a.ackAt ? 'text-slate-600' : crit ? 'text-red-800' : 'text-amber-900'}">${escapeHtml(a.title)}<span class="ml-1.5 text-[11px] font-bold text-slate-500">${dspHHmm(a.at)}</span></div>
+                        <div class="text-xs font-bold text-slate-700 leading-snug">${escapeHtml(a.text)}</div>
+                        ${a.ackAt ? `<div class="text-[11px] font-bold text-slate-500">${escapeHtml(a.ackBy || '')} 已收到 ${dspHHmm(a.ackAt)}</div>` : ''}
+                    </div>
+                    ${a.ackAt ? '' : `<button type="button" data-dsp="alert-ack" data-alert="${escapeHtml(a.id)}" class="touch-target shrink-0 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-black">收到</button>`}
+                </div>`;
+            }).join('');
+        }
+
+        async function dspAckAlert(id) {
+            if (!staffSession || !dsp.eventId || !id) return;
+            if (!navigator.onLine) {
+                showToast('沒有網路，「收到」送不出去', 'error');
+                return;
+            }
+            try {
+                const res = await api('apiDispatchAlertAck', staffSession.token, dsp.eventId, id);
+                if (!res.ok) {
+                    showApiError(res);
+                    dspPollNow();
+                    return;
+                }
+                if (dsp.data) dsp.data.alerts = res.alerts || [];
+                dspAfterUpdate();
+                dspRender();
+                dspPollNow();
+            } catch (e) {
+                showToast('網路不穩，「收到」沒有送出：請再按一次', 'error');
+            }
+        }
+
+        function openAlertCfgModal() {
+            if (!staffSession || staffSession.permission !== 'ADMIN') return;
+            const c = (dsp.data && dsp.data.alertCfg) || { critPt: true, gcsMax: 8, cluster: true, clusterN: 3, clusterMin: 10, clusterKm: 1, noAmb: true, noAmbMin: 15, late: true, lateMin: 10 };
+            const num = (id, v, min, max, step) => `<input id="${id}" type="number" inputmode="decimal" min="${min}" max="${max}" step="${step || 1}" value="${escapeHtml(String(v))}" class="w-16 px-2 py-1.5 bg-slate-50 border border-slate-300 rounded-lg text-sm font-black text-center">`;
+            const row = (id, on, title, body) => `
+                <label class="block rounded-xl border border-slate-200 p-2.5 space-y-1.5">
+                    <span class="flex items-center gap-2 text-sm font-black text-slate-900"><input id="${id}" type="checkbox" class="w-5 h-5" ${on ? 'checked' : ''}>${title}</span>
+                    <span class="flex flex-wrap items-center gap-1.5 text-xs font-bold text-slate-600 pl-7">${body}</span>
+                </label>`;
+            document.getElementById('dspAlertCfgBody').innerHTML =
+                row('acCritPt', c.critPt, '重大傷患', `救護紀錄選「到院前心肺功能停止」，或 GCS ≤ ${num('acGcsMax', c.gcsMax, 3, 14)} 分`) +
+                row('acCluster', c.cluster, '可能多人事故', `${num('acClusterMin', c.clusterMin, 1, 60)} 分鐘內、相距 ${num('acClusterKm', c.clusterKm, 0.1, 10, 0.1)} 公里內有 ${num('acClusterN', c.clusterN, 2, 20)} 個以上不同的人回報（同一個人連按只算一個）`) +
+                row('acNoAmb', c.noAmb, '起終點沒有救護車', `所有救護車都被派出 ${num('acNoAmbMin', c.noAmbMin, 0, 120)} 分鐘後提醒（0＝馬上）`) +
+                row('acLate', c.late, '單位還沒到達', `出勤超過 ${num('acLateMin', c.lateMin, 1, 120)} 分鐘還沒按「到達現場」`);
+            document.getElementById('dspAlertCfgModal').classList.remove('hidden');
+        }
+
+        function closeAlertCfgModal() {
+            document.getElementById('dspAlertCfgModal').classList.add('hidden');
+        }
+
+        async function saveAlertCfgModal() {
+            const v = id => document.getElementById(id);
+            const cfg = {
+                critPt: v('acCritPt').checked, gcsMax: v('acGcsMax').value,
+                cluster: v('acCluster').checked, clusterMin: v('acClusterMin').value, clusterKm: v('acClusterKm').value, clusterN: v('acClusterN').value,
+                noAmb: v('acNoAmb').checked, noAmbMin: v('acNoAmbMin').value,
+                late: v('acLate').checked, lateMin: v('acLateMin').value
+            };
+            setCloudLoading(true, '正在儲存自動警報設定...');
+            try {
+                const res = await api('apiDispatchSaveAlertCfg', staffSession.token, cfg);
+                if (!res.ok) {
+                    showApiError(res);
+                    return;
+                }
+                if (dsp.data) dsp.data.alertCfg = res.cfg;
+                closeAlertCfgModal();
+                showToast('自動警報設定已儲存', 'success');
+            } catch (e) {
+                showToast('無法連線雲端：' + e.message, 'error');
+            } finally {
+                setCloudLoading(false);
+            }
+        }
+
+        // ---------- v10：現場照片 ----------
+        /** 選一張照片（拍照或從相簿）。按取消時不會有回應。 */
+        function pickPhoto() {
+            return new Promise(resolve => {
+                let input = document.getElementById('photoPickerInput');
+                if (!input) {
+                    input = document.createElement('input');
+                    input.type = 'file';
+                    input.accept = 'image/*';
+                    input.id = 'photoPickerInput';
+                    input.className = 'hidden';
+                    document.body.appendChild(input);
+                }
+                input.value = '';
+                input.onchange = () => resolve(input.files && input.files[0] ? input.files[0] : null);
+                input.click();
+            });
+        }
+
+        /** 縮小成 JPEG（長邊 1280 起，太大就再縮），照片轉正方向交給瀏覽器。 */
+        function compressPhotoFile(file) {
+            return new Promise((resolve, reject) => {
+                if (!file || (file.type && !/^image\//.test(file.type))) {
+                    reject(new Error('請選擇照片'));
+                    return;
+                }
+                const url = URL.createObjectURL(file);
+                const img = new Image();
+                img.onload = () => {
+                    URL.revokeObjectURL(url);
+                    const w0 = img.naturalWidth || img.width;
+                    const h0 = img.naturalHeight || img.height;
+                    if (!w0 || !h0) {
+                        reject(new Error('讀不到這張照片'));
+                        return;
+                    }
+                    for (const [edge, q] of [[1280, 0.7], [1024, 0.6], [800, 0.55], [640, 0.5]]) {
+                        const s = Math.min(1, edge / Math.max(w0, h0));
+                        const canvas = document.createElement('canvas');
+                        canvas.width = Math.max(1, Math.round(w0 * s));
+                        canvas.height = Math.max(1, Math.round(h0 * s));
+                        const ctx = canvas.getContext('2d');
+                        ctx.fillStyle = '#fff';
+                        ctx.fillRect(0, 0, canvas.width, canvas.height);
+                        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                        const out = canvas.toDataURL('image/jpeg', q);
+                        if (/^data:image\/jpeg;base64,/.test(out) && out.length <= 440000) {
+                            resolve(out);
+                            return;
+                        }
+                    }
+                    reject(new Error('照片太大，請重新拍一張'));
+                };
+                img.onerror = () => {
+                    URL.revokeObjectURL(url);
+                    reject(new Error('讀不到這張照片，請換一張'));
+                };
+                img.src = url;
+            });
+        }
+
+        function dspCanSeePhotos() {
+            const caps = dspCaps();
+            return caps.cmd || caps.unit;
+        }
+
+        function dspCanAddPhoto(c) {
+            const caps = dspCaps();
+            return !!c && c.status === 'OPEN' && (caps.cmd || caps.unit || (!!staffSession && c.reporter && c.reporter.staffId === staffSession.staffId));
+        }
+
+        function dspPhotoBtns(c) {
+            const n = Array.isArray(c.photos) ? c.photos.length : 0;
+            const id = `data-case="${escapeHtml(c.id)}"`;
+            return (n && dspCanSeePhotos() ? dspBtn('photos', `<i class="fa-solid fa-images mr-1"></i>照片 ${n}`, 'bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-200', id) : '') +
+                (dspCanAddPhoto(c) && n < 6 ? dspBtn('add-photo', '<i class="fa-solid fa-camera mr-1"></i>加照片', 'bg-white hover:bg-slate-50 text-slate-700 border border-slate-200', id) : '');
+        }
+
+        async function dspAddPhoto(c) {
+            if (!c || !staffSession) return;
+            const file = await pickPhoto();
+            if (!file) return;
+            if (!navigator.onLine) {
+                showToast('沒有網路，照片送不出去', 'error');
+                return;
+            }
+            setCloudLoading(true, '正在上傳照片...');
+            try {
+                const data = await compressPhotoFile(file);
+                const res = await api('apiDispatchAddPhoto', staffSession.token, c.eventId, c.id, data);
+                if (!res.ok) {
+                    showApiError(res);
+                    return;
+                }
+                if (res.photoId) dsp.photoCache[res.photoId] = data;
+                dspMergeAct(res);
+                dspPollNow();
+                showToast('照片已加到這件', 'success');
+            } catch (e) {
+                showToast(e.message || '照片沒有送出', 'error');
+            } finally {
+                setCloudLoading(false);
+            }
+        }
+
+        async function openDspPhotos(c) {
+            if (!c || !dspCanSeePhotos()) return;
+            const photos = (c.photos || []).slice();
+            dsp.photoOpen = c.id;
+            document.getElementById('dspPhotoTitle').innerHTML = `<i class="fa-solid fa-camera mr-1"></i>現場照片：${escapeHtml((DSP_CAT[c.category] || DSP_CAT.OTHER).label)}・${escapeHtml(dspWhereText(c))}`;
+            const body = document.getElementById('dspPhotoBody');
+            body.innerHTML = photos.length ? photos.map(p => `
+                <figure class="bg-black/40 rounded-2xl overflow-hidden">
+                    <div data-photo-slot="${escapeHtml(p.id)}" class="min-h-[12rem] flex items-center justify-center text-slate-400 text-sm font-bold">讀取中…</div>
+                    <figcaption class="px-3 py-2 text-[11px] font-bold text-slate-300">${dspHHmmss(p.at)}・${escapeHtml(p.by || '')}${p.via === 'LINK' ? '（回報連結）' : ''}</figcaption>
+                </figure>`).join('') : '<div class="text-center text-sm font-bold text-slate-400 py-10">還沒有照片</div>';
+            document.getElementById('dspPhotoModal').classList.remove('hidden');
+            for (const p of photos) {
+                if (dsp.photoOpen !== c.id) return;
+                const slot = body.querySelector(`[data-photo-slot="${p.id}"]`);
+                if (!slot) continue;
+                let data = dsp.photoCache[p.id];
+                if (!data) {
+                    try {
+                        const res = await api('apiDispatchGetPhoto', staffSession.token, c.eventId, p.id);
+                        if (res.ok) {
+                            data = res.data;
+                            const keys = Object.keys(dsp.photoCache);
+                            if (keys.length >= 12) delete dsp.photoCache[keys[0]];
+                            dsp.photoCache[p.id] = data;
+                        } else {
+                            slot.textContent = res.error || '讀不到這張照片';
+                            continue;
+                        }
+                    } catch (e) {
+                        slot.textContent = '網路不穩，讀不到這張照片';
+                        continue;
+                    }
+                }
+                if (dsp.photoOpen !== c.id) return;
+                slot.innerHTML = `<img src="${data}" alt="現場照片" class="w-full h-auto block">`;
+            }
+        }
+
+        function closeDspPhotos() {
+            dsp.photoOpen = '';
+            document.getElementById('dspPhotoModal').classList.add('hidden');
+            document.getElementById('dspPhotoBody').innerHTML = '';
         }
 
         // ---------- 跟主程式的接點 ----------
@@ -13378,7 +13919,7 @@ module.exports = QRCode;
         const rp = {
             token: '', pin: '', info: null, name: '', post: '', cases: [], statuses: {},
             view: 'loading', error: '', busy: false, ver: 0, timer: null, nobody: false, allAmbBusy: false,
-            watchId: null, fix: null, fixErr: '', current: '', sending: null, positionsOpen: false, editOpen: false
+            watchId: null, fix: null, fixErr: '', current: '', sending: null, positionsOpen: false, editOpen: false, photoBusy: false
         };
 
         function rpLoad() {
@@ -13633,6 +14174,31 @@ module.exports = QRCode;
             el.value = v || '';
         }
 
+        /** 回報的人幫自己這件加一張照片。 */
+        async function rpAddPhoto() {
+            const item = rp.cases.find(c => c.caseId === rp.current);
+            if (!item || rp.photoBusy) return;
+            const file = await pickPhoto();
+            if (!file) return;
+            rp.photoBusy = true;
+            rpRender();
+            try {
+                const data = await compressPhotoFile(file);
+                const res = await rpCall('apiReportAddPhoto', rp.token, rp.pin, item.caseId, item.key, data);
+                if (!res.ok) {
+                    showToast(res.error || '照片沒有送出', 'error');
+                    return;
+                }
+                if (rp.statuses[item.caseId]) rp.statuses[item.caseId].photos = res.photos;
+                showToast('照片已送出', 'success');
+            } catch (e) {
+                showToast(e.message || '照片沒有送出', 'error');
+            } finally {
+                rp.photoBusy = false;
+                rpRender();
+            }
+        }
+
         async function rpCancelCurrent() {
             const ok = await confirmDialog({ title: '按錯了？', message: '要取消這一件回報嗎？\n（已經有人出勤的話，會改成通知指揮確認）', okLabel: '取消這件', danger: true });
             if (ok) rpUpdate({ cancel: true }, '已通知取消');
@@ -13815,6 +14381,10 @@ module.exports = QRCode;
                                 <label class="block text-sm font-black text-slate-700">選手號碼<input id="rpBibs" type="text" maxlength="60" class="mt-1 w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-base font-black" placeholder="例如 101、205"></label>
                                 <label class="block text-sm font-black text-slate-700">備註<input id="rpNote" type="text" maxlength="120" class="mt-1 w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-sm font-bold" placeholder="例如：倒在路邊草地"></label>
                                 <button type="button" onclick="rpSendDetails()" class="touch-target w-full py-2.5 rounded-xl bg-slate-900 text-white font-black">送出補充</button>` : ''}
+                        </section>
+                        <section class="bg-white rounded-2xl border border-slate-200 p-3 space-y-1.5">
+                            <button type="button" onclick="rpAddPhoto()" ${rp.photoBusy || (s && (s.photos || 0) >= 6) ? 'disabled' : ''} class="touch-target w-full py-3 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white text-base font-black"><i class="fa-solid fa-camera mr-1"></i>${rp.photoBusy ? '照片上傳中…' : (s && s.photos ? '再加一張現場照片' : '加一張現場照片')}</button>
+                            <p class="text-[11px] font-bold text-slate-500 leading-relaxed">${s && s.photos ? `已送出 ${s.photos} 張。` : ''}請先救人，有空再拍。照片只有指揮和醫護人員看得到，7 天後自動刪除。</p>
                         </section>
                         <section class="bg-white rounded-2xl border border-slate-200 p-3 space-y-2">
                             <button type="button" onclick="rp.positionsOpen = !rp.positionsOpen; rpRender()" class="w-full flex items-center justify-between text-sm font-black ${noGoodPos ? 'text-red-700' : 'text-slate-800'}"><span><i class="fa-solid fa-map-location-dot mr-1"></i>${noGoodPos ? '還沒有位置：手動選位置' : '位置不對？手動選位置'}</span><i class="fa-solid fa-chevron-${rp.positionsOpen ? 'up' : 'down'}"></i></button>
